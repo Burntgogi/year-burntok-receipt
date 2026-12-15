@@ -11,7 +11,7 @@
   <a href="#sample-output"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="Interactive web app + 4:5 poster"></a>
   <a href="#privacy-and-verification"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="Triple public verification gate"></a>
   <a href="#verified-scope"><img src="https://img.shields.io/badge/tests-21_passed-3aa675" alt="21 regression tests passed"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555" alt="License: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-3aa675" alt="License: Apache-2.0"></a>
 </p>
 
 <p align="center">
@@ -115,7 +115,7 @@ Publish only `AIYEAR_HOME/dist/public/` after confirming `VERIFIED.json` reports
 
 ## License
 
-[MIT License](LICENSE)
+[Apache-2.0 License](LICENSE)
 
 ## Documentation
 

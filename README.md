@@ -11,7 +11,7 @@
   <a href="#결과-예시"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="산출물: 인터랙티브 웹앱 + 4:5 포스터"></a>
   <a href="#공개-안전성과-검증"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="3중 공개 검증 게이트"></a>
   <a href="#확인한-범위"><img src="https://img.shields.io/badge/tests-21_passed-3aa675" alt="회귀 테스트 21종 통과"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555" alt="라이선스: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-3aa675" alt="라이선스: Apache-2.0"></a>
 </p>
 
 <p align="center">
@@ -206,7 +206,7 @@ aiyear run --year 2026 --yes
 
 ## 라이선스
 
-[MIT 라이선스](LICENSE)로 배포합니다.
+[Apache-2.0 라이선스](LICENSE)로 배포합니다.
 
 ## 문서
 

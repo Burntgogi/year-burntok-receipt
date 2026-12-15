@@ -10,7 +10,7 @@
   <a href="#지원-하네스와-작동-원칙"><img src="https://img.shields.io/badge/harnesses-6_built--in-2f80ed" alt="내장 하네스 6종"></a>
   <a href="#결과-예시"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="산출물: 인터랙티브 웹앱 + 4:5 포스터"></a>
   <a href="#공개-안전성과-검증"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="3중 공개 검증 게이트"></a>
-  <a href="#확인한-범위"><img src="https://img.shields.io/badge/tests-21_passed-3aa675" alt="회귀 테스트 21종 통과"></a>
+  <a href="#확인한-범위"><img src="https://img.shields.io/badge/tests-27_passed-3aa675" alt="회귀 테스트 27종 통과"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-3aa675" alt="라이선스: Apache-2.0"></a>
 </p>
 
@@ -174,7 +174,7 @@ aiyear run --year 2026 --yes
 
 | 하네스 | 기본 탐지 경로 (+ WSL 파일시스템) | 수집 형식 |
 | --- | --- | --- |
-| `codex` | `~/.codex/sessions` | JSONL (`session_meta`, `token_count`, 도구 호출) |
+| `codex` | `~/.codex/sessions`, `archived_sessions` (`$CODEX_HOME`) | `.jsonl` · `.jsonl.zst` · `.zst` (`session_meta`, `token_count`, 도구 호출) |
 | `claude_code` | `~/.claude/projects` | JSONL (`user`, `assistant` usage, 구조화 `tool_use`/`Skill`) |
 | `opencode` | `~/.local/share/opencode` | SQLite(`opencode.db`, Online Backup API) + 레거시 JSON |
 | `gemini_cli` | `~/.gemini/tmp/**/chats` | 세션 JSON (`messages[]`, `tokens`, `toolCalls`) |
@@ -200,7 +200,7 @@ aiyear run --year 2026 --yes
 
 ## 확인한 범위
 
-- **자동 회귀 테스트 21종** ([tests/test_pitfalls.py](tests/test_pitfalls.py)): 공유 SQLite 용량 팬아웃, live WAL 스냅샷, 홈 폴더 프로젝트 배제, 단일 시간대 경계, `Available skills` 오탐 차단, 누적 카운터 리셋·이월 격리, fork 중복 제거, WSL 경로 정규화, 한글 조사 결합 누출, 축약 IPv6, 일반어 프로젝트명, ARN/사내 모델 필터, 비간섭·고정 폭 블러, 공식 수치 비중첩 가드, 오프라인 재키잉, 저장소 외부 격리, `innerHTML` 0건 린트, 달력 `startDow`·분위수 구간, `VERIFIED.json` 비노출, 확장 AI 하네스 흔적 탐지 및 금지 경로(`.ssh`/`.aws`/`.env`) 하드 차단을 통과했습니다.
+- **자동 회귀 테스트 27종** ([tests/test_pitfalls.py](tests/test_pitfalls.py)): 공유 SQLite 용량 팬아웃, live WAL 스냅샷, 홈 폴더 프로젝트 배제, 단일 시간대 경계, `Available skills` 오탐 차단, 누적 카운터 리셋·이월 격리, fork·형제(서브에이전트) 중복 제거, 키 독립적 동점 정렬, 연도 경계 누적 이월 차단, 구 Codex 샤드 혼용 차단, `.zst`·`archived_sessions` 수집 및 디코더 부재 시 `PARTIAL`, WSL 경로 정규화, 한글 조사 결합 누출, 축약 IPv6, 일반어 프로젝트명, 공급자별 모델 문법·계정 ID 우회 차단·`verify.py` 모델 슬롯 독립 검증, 비간섭·고정 폭 블러, 공식 수치 비중첩 가드, 오프라인 재키잉, 저장소 외부 격리, `innerHTML` 0건 린트, 달력 `startDow`·분위수 구간, `VERIFIED.json` 비노출, 확장 AI 하네스 흔적 탐지 및 금지 경로(`.ssh`/`.aws`/`.env`) 하드 차단을 통과했습니다.
 - **렌더링·실데이터 확인**: Windows Python 3.13 환경에서 합성 데모와 로컬 5개 하네스 실데이터 빌드를 실행해 시스템 Chrome CLI 1600×2000 PNG 생성(메타 청크 0건)과 Playwright 16개 조합(1440/390 × Paper/Ink × ko/en, 콘솔 오류·외부 요청·가로 넘침 0건)을 확인했습니다.
 - **아직 확인하지 않은 범위**: macOS·Linux 실기 환경과 CI 워크플로의 원격 실행은 아직 수행하지 않았습니다. SSH 원격 자동 수집, 선언형 `.toml` 어댑터, 웹 Export ZIP 임포트는 2차 범위입니다.
 

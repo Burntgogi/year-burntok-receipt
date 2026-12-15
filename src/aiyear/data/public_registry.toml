@@ -1,9 +1,5 @@
-# Public Registry for Harnesses and Model Normalization Grammar
-# No year-specific or vendor-specific snapshot model lists are hardcoded here.
-# Observed models from a user's own logs pass automatically when they match
-# known vendor prefixes + standard public vocabulary/version tokens, while
-# internal corporate deployments, Bedrock account IDs, and unknown private strings
-# are redacted to OTHER-MODEL-01..n (and can be explicitly approved via aiyear.toml).
+# Public Registry for Harnesses and Provider-Scoped Model Normalization Grammar
+# Internal deployments, Bedrock account IDs, and private-token collisions are redacted to OTHER-MODEL-01..n.
 
 [harnesses]
 allowed = [
@@ -46,37 +42,17 @@ chatgpt_web = "ChatGPT Web"
 claude_web = "Claude Web"
 
 [models]
-# Intentionally empty by default: models are derived dynamically from each user's logs
-# and validated via the vendor + closed-vocabulary grammar below.
+# Known prefix-less / routing public models (OpenCode, Vercel, Cursor, etc.)
 [models.exact]
+"beam-contributor" = "beam-contributor"
+"big-pickle" = "big-pickle"
+"amazon-ergo-1.0" = "amazon-ergo-1.0"
+"arrow-2" = "arrow-2"
+"codex-auto-review" = "codex-auto-review"
 
 [models.grammar]
-prefixes = [
-  "claude",
-  "gpt",
-  "o1",
-  "o3",
-  "o4",
-  "o5",
-  "gemini",
-  "deepseek",
-  "qwen",
-  "qwen2",
-  "qwen3",
-  "grok",
-  "glm",
-  "llama",
-  "mistral",
-  "codestral",
-  "kimi",
-  "minimax",
-]
-
-allowed_tokens = [
-  "opus",
-  "sonnet",
-  "haiku",
-  "codex",
+# Shared general public tier/release vocabulary across known vendor prefixes
+shared_tokens = [
   "mini",
   "nano",
   "micro",
@@ -115,3 +91,30 @@ allowed_tokens = [
   "m2",
   "4o",
 ]
+
+# Provider-scoped prefix -> extra vendor-specific public tier/codename tokens
+# Keeps cross-vendor nonsensical combos (e.g. claude-terra, gpt-hydrogen) blocked.
+[models.provider_tokens]
+gpt = ["codex", "luna", "astra", "sol", "terra", "spark", "oss"]
+o1 = []
+o3 = []
+o4 = []
+o5 = []
+codex = ["auto", "review", "spark"]
+claude = ["opus", "sonnet", "haiku", "fable"]
+gemini = ["neon", "carbon", "hydrogen", "argon", "orchestrator"]
+composer = []
+deepseek = []
+qwen = []
+qwen2 = []
+qwen3 = []
+qwen4 = []
+grok = []
+glm = []
+llama = []
+mistral = []
+codestral = []
+kimi = []
+minimax = []
+amazon = ["nova", "ergo", "titan"]
+arrow = []

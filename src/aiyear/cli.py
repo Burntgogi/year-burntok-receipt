@@ -302,7 +302,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_FAIL
 
     png_missing = render_png and (build_res["public_render"].get("poster_png") is None)
-    exit_code = EXIT_PARTIAL if (png_missing or unsupported) else EXIT_PASS
+    source_warnings = list(canonical.get("coverage", {}).get("source_warnings", []))
+    exit_code = EXIT_PARTIAL if (png_missing or unsupported or source_warnings) else EXIT_PASS
     status_str = status_label_for_exit(exit_code)
 
     redacted_summary = {

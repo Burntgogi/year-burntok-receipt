@@ -31,7 +31,8 @@
         "files_parsed": { "type": "integer", "minimum": 0 },
         "parse_errors": { "type": "integer", "minimum": 0 },
         "unknown_fields": { "type": "object" },
-        "evidence_state": { "enum": ["installed", "configured", "observed", "collected", "excluded", "unreachable", "unsupported"] }
+        "evidence_state": { "enum": ["installed", "configured", "observed", "collected", "excluded", "unreachable", "unsupported"] },
+        "warnings": { "type": "array", "items": { "type": "string" } }
       }
     },
     {
@@ -85,7 +86,8 @@
         "cum": { "type": ["integer", "null"] },
         "reset": { "type": "boolean" },
         "counter_scope": { "type": ["string", "null"] },
-        "service_tier": { "type": ["string", "null"] }
+        "service_tier": { "type": ["string", "null"] },
+        "seq": { "type": ["integer", "null"] }
       }
     },
     {

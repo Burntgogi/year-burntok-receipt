@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from aiyear import CANARY_PREFIX, SCHEMA_PUBLIC
-from aiyear.privacy.model_filter import load_public_registry
+from aiyear.privacy.model_filter import is_closed_vocab_public_model, load_public_registry, validate_explicit_allow_model
 from aiyear.privacy.projection import UNIFORM_BLUR_WIDTH_PX
 
 # High-confidence leak patterns (with http:// excluded from Windows drive letter match)
@@ -166,6 +166,7 @@ def verify_public_bundle(
     *,
     baseline_tokens: set[str],
     private_denylist: set[str],
+    explicit_allow_models: list[str] | None = None,
     require_png: bool = False,
 ) -> dict[str, Any]:
     """Run Triple Public Verification Gate on a staged dist/public directory.
@@ -187,10 +188,21 @@ def verify_public_bundle(
         allowed_vocab.update(_tokenize_words(lbl))
     for m in registry.get("models", {}).get("exact", {}).values():
         allowed_vocab.update(_tokenize_words(m))
-    for p in registry.get("models", {}).get("grammar", {}).get("prefixes", []):
+    grammar = registry.get("models", {}).get("grammar", {})
+    for p in grammar.get("prefixes", []):
         allowed_vocab.add(_norm(p))
-    for t in registry.get("models", {}).get("grammar", {}).get("allowed_tokens", []):
+    for t in (*grammar.get("allowed_tokens", []), *grammar.get("shared_tokens", [])):
         allowed_vocab.add(_norm(t))
+    for pref, extras in registry.get("models", {}).get("provider_tokens", {}).items():
+        allowed_vocab.add(_norm(pref))
+        for t in extras:
+            allowed_vocab.add(_norm(t))
+
+    validated_explicit_models: set[str] = set()
+    for em in explicit_allow_models or []:
+        ok, val = validate_explicit_allow_model(em, private_denylist)
+        if ok:
+            validated_explicit_models.add(val)
 
     # Add expected static UI & timezone/calendar tokens
     for static_word in (
@@ -270,7 +282,19 @@ def verify_public_bundle(
             slot_allowed.update(_tokenize_words(str(prof.get(k, ""))))
         slot_allowed.update(_tokenize_words(str(data.get("timezone", ""))))
         for m in data.get("models", []):
-            slot_allowed.update(_tokenize_words(str(m.get("model", ""))))
+            m_lbl = str(m.get("model", "")).strip()
+            if not m_lbl:
+                continue
+            m_low = m_lbl.lower()
+            is_valid_model = (
+                _OTHER_ALIAS_RE.match(m_lbl) is not None
+                or m_low in validated_explicit_models
+                or is_closed_vocab_public_model(m_low, registry, private_tokens=private_denylist) is not None
+            )
+            if not is_valid_model:
+                errors.append(f"{fp.name}: unverified model label in public JSON: {m_lbl!r}")
+            else:
+                slot_allowed.update(_tokenize_words(m_lbl))
         for s in data.get("skills", []):
             slot_allowed.update(_tokenize_words(str(s.get("name", ""))))
         for h in data.get("harnesses", []):

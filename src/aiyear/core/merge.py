@@ -173,7 +173,8 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
             cum INTEGER,
             counter_scope TEXT,
             service_tier TEXT,
-            session_first_t TEXT
+            session_first_t TEXT,
+            seq INTEGER
         );
         CREATE TABLE act_events (
             k TEXT PRIMARY KEY,
@@ -191,13 +192,30 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
     dup_usage_dropped = 0
     dup_act_dropped = 0
     salt_scopes: set[str] = set()
+    source_warnings: list[str] = []
+    codex_major_versions: set[int] = set()
+    usage_insert_order = 0
 
     for sfp in shard_files:
         header, body = read_verified_shard(sfp)
         shards_loaded += 1
         harness = str(header["harness"])
         shard_id = str(header["shard_id"])
+        adapter_ver = str(header.get("adapter_ver", "1.0.0"))
         salt_scopes.add(str(header.get("salt_scope", "workspace")))
+
+        if harness == "codex":
+            try:
+                major = int(adapter_ver.split(".", 1)[0])
+            except ValueError:
+                major = 1
+            codex_major_versions.add(major)
+            has_legacy_cum = any(rec.get("type") == "usage" and rec.get("tok_mode") == "cumulative" for rec in body)
+            if major < 2 and has_legacy_cum:
+                raise ShardIntegrityError(
+                    f"Legacy Codex cumulative shard ({sfp.name}, adapter_ver={adapter_ver}) cannot be merged safely; "
+                    "re-collect Codex logs with aiyear >= 0.1.1 to avoid subagent double-counting."
+                )
 
         sess_first_map: dict[str, str] = {}
         for rec in body:
@@ -234,6 +252,9 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
         for rec in body:
             rt = rec.get("type")
             if rt == "source":
+                for sw in rec.get("warnings") or []:
+                    if sw and str(sw) not in source_warnings:
+                        source_warnings.append(str(sw))
                 con.execute(
                     "INSERT INTO sources VALUES (?,?,?,?,?,?,?,?)",
                     (
@@ -251,18 +272,21 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
                 k = str(rec["k"])
                 sid = str(rec["session_uid"])
                 s_ft = sess_first_map.get(sid, str(rec["t"]))
+                t_val = str(rec["t"])
+                seq_val = int(rec["seq"]) if rec.get("seq") is not None else usage_insert_order
+                usage_insert_order += 1
                 d = rec["d"]
                 ti = rec.get("tok_incl") or {}
-                existing = con.execute("SELECT session_first_t FROM usage_events WHERE k = ?", (k,)).fetchone()
+                existing = con.execute("SELECT session_first_t, t_utc FROM usage_events WHERE k = ?", (k,)).fetchone()
                 if existing is None:
                     con.execute(
-                        "INSERT INTO usage_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "INSERT INTO usage_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (
                             k,
                             str(rec.get("dedup", "strong")),
                             sid,
                             harness,
-                            str(rec["t"]),
+                            t_val,
                             rec.get("model_raw"),
                             int(d.get("in", 0)),
                             int(d.get("out", 0)),
@@ -276,16 +300,20 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
                             rec.get("counter_scope"),
                             rec.get("service_tier"),
                             s_ft,
+                            seq_val,
                         ),
                     )
                 else:
                     dup_usage_dropped += 1
-                    # Fork attribution rule: keep attribution on the session with earliest first_t
+                    # Fork/sibling dedup rule: deterministically attribute to earliest session & earliest timestamp
+                    min_t = min(existing[1], t_val)
                     if s_ft < existing[0]:
                         con.execute(
-                            "UPDATE usage_events SET session_uid=?, session_first_t=? WHERE k=?",
-                            (sid, s_ft, k),
+                            "UPDATE usage_events SET session_uid=?, session_first_t=?, t_utc=?, seq=? WHERE k=?",
+                            (sid, s_ft, min_t, seq_val, k),
                         )
+                    elif min_t != existing[1]:
+                        con.execute("UPDATE usage_events SET t_utc=? WHERE k=?", (min_t, k))
             elif rt == "act":
                 k = str(rec["k"])
                 try:
@@ -295,6 +323,13 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
                     )
                 except sqlite3.IntegrityError:
                     dup_act_dropped += 1
+
+    if len(codex_major_versions) > 1:
+        con.close()
+        raise ShardIntegrityError(
+            f"Mixed Codex shard adapter versions detected ({sorted(codex_major_versions)}); "
+            "clear old Codex shards and re-collect with aiyear >= 0.1.1."
+        )
 
     con.commit()
 
@@ -332,10 +367,12 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
             "cum": r[13],
             "counter_scope": r[14],
             "service_tier": r[15],
+            "seq": r[16],
         }
         for r in con.execute(
             "SELECT k, session_uid, harness, t_utc, model_raw, tok_in, tok_out, cache_r, cache_w, reason, "
-            "cache_in_input, reason_in_output, tok_mode, cum, counter_scope, service_tier FROM usage_events"
+            "cache_in_input, reason_in_output, tok_mode, cum, counter_scope, service_tier, seq FROM usage_events "
+            "ORDER BY rowid"
         ).fetchall()
     ]
     act_rows = [
@@ -630,9 +667,10 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
             "dup_act_dropped": dup_act_dropped,
             "bucket_15m_count": cal["bucket_15m_count"],
             "sources": source_rows,
+            "source_warnings": source_warnings,
         },
         "anomalies": counter_anomalies,
-        "warnings": warnings,
+        "warnings": [*source_warnings, *warnings],
     }
 
     write_private_file(

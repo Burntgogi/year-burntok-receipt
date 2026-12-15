@@ -57,12 +57,12 @@ def normalize_usage_stream(raw_events: list[dict[str, Any]]) -> tuple[list[Norma
     out: list[NormalizedUsage] = []
     anomalies: list[dict[str, Any]] = []
 
-    cumulative_groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    cumulative_groups: dict[tuple[str, str], list[tuple[int, dict[str, Any]]]] = {}
 
-    for ev in raw_events:
+    for row_idx, ev in enumerate(raw_events):
         if ev.get("tok_mode") == "cumulative":
             grp_key = (str(ev["session_uid"]), str(ev.get("counter_scope") or "session"))
-            cumulative_groups.setdefault(grp_key, []).append(ev)
+            cumulative_groups.setdefault(grp_key, []).append((row_idx, ev))
             continue
 
         c_in = bool(ev.get("cache_in_input", False))
@@ -92,8 +92,17 @@ def normalize_usage_stream(raw_events: list[dict[str, Any]]) -> tuple[list[Norma
             )
         )
 
-    for (sid, scope), rows in cumulative_groups.items():
-        rows.sort(key=lambda r: (str(r["t_utc"]), str(r["k"])))
+    for (sid, scope), indexed_rows in cumulative_groups.items():
+        # Deterministic ordering independent of workspace HMAC key `k`:
+        # sort by (t_utc, seq if present else input_order, input_order).
+        indexed_rows.sort(
+            key=lambda item: (
+                str(item[1]["t_utc"]),
+                int(item[1]["seq"]) if item[1].get("seq") is not None else item[0],
+                item[0],
+            )
+        )
+        rows = [item[1] for item in indexed_rows]
         prev_in = 0
         prev_out = 0
         prev_cr = 0
@@ -101,6 +110,7 @@ def normalize_usage_stream(raw_events: list[dict[str, Any]]) -> tuple[list[Norma
         prev_rs = 0
         prev_tot = 0
         first_seen = True
+        reset_count = 0
 
         for ev in rows:
             c_in = bool(ev.get("cache_in_input", True))
@@ -112,12 +122,14 @@ def normalize_usage_stream(raw_events: list[dict[str, Any]]) -> tuple[list[Norma
             cur_rs = max(0, int(ev.get("reason", 0)))
             cur_tot = compute_event_total(cur_in, cur_out, cur_cr, cur_cw, cur_rs, cache_in_input=c_in, reason_in_output=r_in)
 
-            # Detect counter reset (counter dropped below previous cumulative reading)
-            is_reset = (not first_seen) and (cur_tot < prev_tot or cur_in < prev_in or cur_out < prev_out)
+            # Explicit reset flag or counter drop below previous cumulative reading
+            explicit_reset = bool(ev.get("reset", False))
+            is_reset = (not first_seen) and (explicit_reset or cur_tot < prev_tot or cur_in < prev_in or cur_out < prev_out)
             if first_seen or is_reset:
                 d_in, d_out, d_cr, d_cw, d_rs = cur_in, cur_out, cur_cr, cur_cw, cur_rs
                 d_tot = cur_tot
                 if is_reset:
+                    reset_count += 1
                     anomalies.append(
                         {
                             "kind": "counter_reset",

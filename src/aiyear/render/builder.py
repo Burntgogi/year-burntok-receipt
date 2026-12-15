@@ -208,6 +208,7 @@ def build_dual_editions(
             staging_dir,
             baseline_tokens=baseline_tokens,
             private_denylist=full_denylist,
+            explicit_allow_models=explicit_allow_models,
             require_png=require_png,
         )
         if not ni_ok:

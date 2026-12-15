@@ -116,20 +116,22 @@ class ShardWriter:
         parse_errors: int,
         evidence_state: str,
         unknown_fields: dict[str, int] | None = None,
+        warnings: list[str] | None = None,
     ) -> None:
         self.counts["source"] += 1
-        self._write_line(
-            {
-                "type": "source",
-                "source_id": source_id,
-                "bytes": max(0, int(bytes_total)),
-                "files_seen": max(0, int(files_seen)),
-                "files_parsed": max(0, int(files_parsed)),
-                "parse_errors": max(0, int(parse_errors)),
-                "evidence_state": evidence_state,
-                "unknown_fields": unknown_fields or {},
-            }
-        )
+        rec: dict[str, Any] = {
+            "type": "source",
+            "source_id": source_id,
+            "bytes": max(0, int(bytes_total)),
+            "files_seen": max(0, int(files_seen)),
+            "files_parsed": max(0, int(files_parsed)),
+            "parse_errors": max(0, int(parse_errors)),
+            "evidence_state": evidence_state,
+            "unknown_fields": unknown_fields or {},
+        }
+        if warnings:
+            rec["warnings"] = list(warnings)
+        self._write_line(rec)
 
     def write_session(
         self,
@@ -178,34 +180,36 @@ class ShardWriter:
         reset: bool = False,
         counter_scope: str | None = None,
         service_tier: str | None = None,
+        seq: int | None = None,
     ) -> None:
         self.counts["usage"] += 1
-        self._write_line(
-            {
-                "type": "usage",
-                "k": k,
-                "dedup": dedup,
-                "session_uid": session_uid,
-                "t": t,
-                "model_raw": model_raw,
-                "d": {
-                    "in": max(0, int(tok_in)),
-                    "out": max(0, int(tok_out)),
-                    "cache_r": max(0, int(cache_r)),
-                    "cache_w": max(0, int(cache_w)),
-                    "reason": max(0, int(reason)),
-                },
-                "tok_incl": {
-                    "cache_in_input": bool(cache_in_input),
-                    "reason_in_output": bool(reason_in_output),
-                },
-                "tok_mode": tok_mode,
-                "cum": cum,
-                "reset": bool(reset),
-                "counter_scope": counter_scope,
-                "service_tier": service_tier,
-            }
-        )
+        rec: dict[str, Any] = {
+            "type": "usage",
+            "k": k,
+            "dedup": dedup,
+            "session_uid": session_uid,
+            "t": t,
+            "model_raw": model_raw,
+            "d": {
+                "in": max(0, int(tok_in)),
+                "out": max(0, int(tok_out)),
+                "cache_r": max(0, int(cache_r)),
+                "cache_w": max(0, int(cache_w)),
+                "reason": max(0, int(reason)),
+            },
+            "tok_incl": {
+                "cache_in_input": bool(cache_in_input),
+                "reason_in_output": bool(reason_in_output),
+            },
+            "tok_mode": tok_mode,
+            "cum": cum,
+            "reset": bool(reset),
+            "counter_scope": counter_scope,
+            "service_tier": service_tier,
+        }
+        if seq is not None:
+            rec["seq"] = int(seq)
+        self._write_line(rec)
 
     def write_act(
         self,

@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aiyear"
-version = "0.1.0"
+version = "0.1.1"
 description = "Compile distributed personal AI agent logs into reproducible private & leak-proof public annual infographics."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
 dependencies = [
   "tzdata>=2024.1; sys_platform == 'win32'",
+  "zstandard>=0.23.0; python_version < '3.14'",
 ]
 
 [project.optional-dependencies]

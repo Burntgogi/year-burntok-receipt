@@ -10,7 +10,7 @@
   <a href="#supported-harnesses-and-principles"><img src="https://img.shields.io/badge/harnesses-6_built--in-2f80ed" alt="6 built-in harnesses"></a>
   <a href="#sample-output"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="Interactive web app + 4:5 poster"></a>
   <a href="#privacy-and-verification"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="Triple public verification gate"></a>
-  <a href="#verified-scope"><img src="https://img.shields.io/badge/tests-21_passed-3aa675" alt="21 regression tests passed"></a>
+  <a href="#verified-scope"><img src="https://img.shields.io/badge/tests-27_passed-3aa675" alt="27 regression tests passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-3aa675" alt="License: Apache-2.0"></a>
 </p>
 
@@ -92,7 +92,7 @@ See [aiyear.example.toml](aiyear.example.toml) for explicit harness lists, custo
 
 ## Supported Harnesses and Principles
 
-Built-in T0 adapters: `codex`, `claude_code`, `opencode` (SQLite Online Backup API + legacy JSON), `gemini_cli`, `cursor`, and `antigravity`. Discovery also checks read-only existence traces for 11 additional harnesses (`aider`, `continue`, `windsurf`, `cline`, `roo_code`, `goose`, `amp`, `omp`, `pi`, `dsh`, `vibe`) and reports them honestly as `detected_uncollected`.
+Built-in T0 adapters: `codex` (`sessions/` + `archived_sessions/`, `.jsonl` & `.zst`), `claude_code`, `opencode` (SQLite Online Backup API + legacy JSON), `gemini_cli`, `cursor`, and `antigravity`. Discovery also checks read-only existence traces for 11 additional harnesses (`aider`, `continue`, `windsurf`, `cline`, `roo_code`, `goose`, `amp`, `omp`, `pi`, `dsh`, `vibe`) and reports them honestly as `detected_uncollected`.
 
 - **Single-timezone derivation**: UTC storage, single `timezone` clipping and calendar derivation.
 - **Event-level deduplication**: `--resume`/fork duplicates and WSL `/mnt/c` paths collapse by event key `k`; cumulative counters normalize in one core engine.
@@ -109,7 +109,7 @@ Publish only `AIYEAR_HOME/dist/public/` after confirming `VERIFIED.json` reports
 
 ## Verified Scope
 
-- **21 automated regression tests** ([tests/test_pitfalls.py](tests/test_pitfalls.py)) covering shared SQLite byte fan-out, live WAL snapshots, home-directory exclusion, timezone boundaries, skill catalog false positives, cumulative resets/carryovers, fork dedup, WSL normalization, Korean particle leaks, compressed IPv6, common-word projects, ARN/internal model filtering, non-interference, official figure disjointness, offline re-keying, external workspace guard, zero-`innerHTML` lint, calendar geometry, `VERIFIED.json` non-leakage, and extended AI harness trace discovery with forbidden path hard-blocking.
+- **27 automated regression tests** ([tests/test_pitfalls.py](tests/test_pitfalls.py)) covering shared SQLite byte fan-out, live WAL snapshots, home-directory exclusion, timezone boundaries, skill catalog false positives, cumulative resets/carryovers, Codex subagent/sibling dedup & order/key invariance, year-boundary carryover isolation, legacy Codex shard guard, `.zst` & `archived_sessions` handling, WSL normalization, Korean particle leaks, compressed IPv6, common-word projects, provider-scoped model grammar & account-ID hardening, independent verifier model-slot check, non-interference, official figure disjointness, offline re-keying, external workspace guard, zero-`innerHTML` lint, calendar geometry, `VERIFIED.json` non-leakage, and extended AI harness trace discovery with forbidden path hard-blocking.
 - **Local end-to-end check**: Verified on Windows (Python 3.13) with both synthetic demo data and live 5-harness local logs, system Chrome CLI 1600×2000 PNG rendering (0 metadata chunks), and Playwright across 16 viewport/theme/locale states (0 console errors, 0 external requests, 0 overflow).
 - **Not yet verified**: Native macOS/Linux runs and GitHub Actions CI execution. Automated SSH remote push, declarative `.toml` adapters, and web export ZIP import belong to Phase 2.
 

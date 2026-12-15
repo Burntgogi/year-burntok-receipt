@@ -542,3 +542,228 @@ def test_21_extended_harness_trace_discovery_and_forbidden_path_guard(tmp_path: 
     # Forbidden paths injected via extra_paths must never appear in collected roots
     codex_roots = by_name.get("codex", {}).get("roots", [])
     assert not any(".ssh" in r or ".aws" in r for r in codex_roots)
+
+
+# 22. Issue #1 + sibling(guardian) copy + reverse read order + cross-shard + key invariance
+def test_22_issue1_codex_subagent_dedup_and_order_invariance(tmp_path: Path) -> None:
+    PARENT = "00000000-0000-7000-8000-00000000000a"
+    CHILD = "00000000-0000-7000-8000-00000000000b"
+    GUARDIAN = "00000000-0000-7000-8000-00000000000c"
+
+    def meta(ts: str, sid: str, **extra: object) -> dict:
+        return {"timestamp": ts, "type": "session_meta", "payload": {"id": sid, "timestamp": ts, "cwd": "/work/proj-x", **extra}}
+
+    def tok(ts: str, total: int, last: int, ordinal: int) -> dict:
+        return {
+            "timestamp": ts,
+            "ordinal": ordinal,
+            "type": "event_msg",
+            "payload": {
+                "type": "token_count",
+                "info": {
+                    "total_token_usage": {"input_tokens": total, "cached_input_tokens": 0, "output_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": total},
+                    "last_token_usage": {"input_tokens": last, "cached_input_tokens": 0, "output_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": last},
+                    "last_usage_includes_reasoning": True,
+                },
+            },
+        }
+
+    def run_case(file_specs: list[tuple[str, list[dict]]], kr: KeyRing | None = None) -> tuple[int, int, int]:
+        case_dir = tmp_path / f"case_{len(list(tmp_path.iterdir()))}"
+        logs_dir = case_dir / "logs"
+        logs_dir.mkdir(parents=True)
+        paths = []
+        for fname, rows in file_specs:
+            p = logs_dir / fname
+            p.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+            paths.append(p)
+        ws = case_dir / "ws"
+        ring = kr or KeyRing.load_or_create(ws)
+        for idx, p in enumerate(paths):
+            w = ShardWriter(
+                ws / "shards" / f"s{idx}.codex.shard.ndjson.gz",
+                shard_id=f"sh{idx}",
+                host_ref=ring.host_ref("h"),
+                harness="codex",
+                adapter_ver="2.0.0",
+                origin="builtin",
+                salt_scope=ring.salt_scope,
+            )
+            CodexAdapter().collect([p], year=2026, host_ref=ring.host_ref("h"), keyring=ring, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+            w.close()
+        canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+        resets = sum(1 for a in canon["anomalies"] if a["kind"] == "counter_reset")
+        return canon["summary"]["tokens_measured"], canon["summary"]["sessions"], resets
+
+    parent_rows = [
+        meta("2026-06-01T01:00:00Z", PARENT, session_id=PARENT),
+        tok("2026-06-01T01:00:05Z", 2000, 2000, 1),
+        tok("2026-06-01T01:00:10Z", 5000, 3000, 2),
+        # Duplicate re-emission of identical total should produce 0
+        tok("2026-06-01T01:00:10Z", 5000, 3000, 3),
+    ]
+    # Case A: independent counter subagent with repeated parent session_meta on line 2
+    child_a_rows = [
+        meta("2026-06-01T01:00:15Z", CHILD, session_id=PARENT, parent_thread_id=PARENT, source="subagent"),
+        meta("2026-06-01T01:00:00Z", PARENT, session_id=PARENT),
+        tok("2026-06-01T01:00:20Z", 400, 400, 1),
+    ]
+    # Case B: Codex 0.144-0.146 copied parent prefix (same second) + child continues counting
+    child_b_rows = [
+        meta("2026-06-01T01:00:15Z", CHILD, session_id=PARENT, parent_thread_id=PARENT, source="subagent"),
+        meta("2026-06-01T01:00:00Z", PARENT, session_id=PARENT),
+        tok("2026-06-01T01:00:15Z", 2000, 2000, 1),
+        tok("2026-06-01T01:00:15Z", 5000, 3000, 2),
+        tok("2026-06-01T01:00:25Z", 5400, 400, 3),
+    ]
+    # Sibling (guardian) copy: copies prefix from sibling under same root without parent file present
+    guardian_rows = [
+        meta("2026-06-01T01:00:16Z", GUARDIAN, session_id=PARENT, parent_thread_id=PARENT, source="subagent"),
+        tok("2026-06-01T01:00:16Z", 2000, 2000, 1),
+        tok("2026-06-01T01:00:16Z", 5000, 3000, 2),
+        tok("2026-06-01T01:00:30Z", 5700, 700, 3),
+    ]
+
+    assert run_case([("parent.jsonl", parent_rows)]) == (5000, 1, 0)
+    assert run_case([("parent.jsonl", parent_rows), ("child_a.jsonl", child_a_rows)]) == (5400, 2, 0)
+    assert run_case([("parent.jsonl", parent_rows), ("child_b.jsonl", child_b_rows)]) == (5400, 2, 0)
+    # Reverse read order (child before parent across separate shards) -> identical result
+    assert run_case([("01_child_b.jsonl", child_b_rows), ("02_parent.jsonl", parent_rows)]) == (5400, 2, 0)
+    # Missing parent + two siblings copying same prefix -> shared 5,000 counted once + 400 + 700 = 6,100
+    assert run_case([("child_b.jsonl", child_b_rows), ("guardian.jsonl", guardian_rows)]) == (6100, 2, 0)
+    # Deterministic across 5 distinct random workspace keys
+    for _ in range(5):
+        assert run_case([("parent.jsonl", parent_rows), ("child_b.jsonl", child_b_rows)], kr=KeyRing.ephemeral()) == (5400, 2, 0)
+
+
+# 23. Same-second cumulative events remain ordered independently of HMAC key `k`
+def test_23_same_second_cumulative_order_key_independent() -> None:
+    for _ in range(25):
+        kr = KeyRing.ephemeral()
+        events = [
+            {"k": kr.event_key("other", "ev1"), "seq": 1, "session_uid": "s1", "harness": "other", "t_utc": "2026-05-01T01:00:00Z", "model_raw": "gpt-5", "tok_in": 100, "tok_out": 0, "cache_r": 0, "cache_w": 0, "reason": 0, "cache_in_input": True, "reason_in_output": True, "tok_mode": "cumulative", "counter_scope": "session"},
+            {"k": kr.event_key("other", "ev2"), "seq": 2, "session_uid": "s1", "harness": "other", "t_utc": "2026-05-01T01:00:00Z", "model_raw": "gpt-5", "tok_in": 200, "tok_out": 0, "cache_r": 0, "cache_w": 0, "reason": 0, "cache_in_input": True, "reason_in_output": True, "tok_mode": "cumulative", "counter_scope": "session"},
+        ]
+        norm, anomalies = normalize_usage_stream(events)
+        assert sum(u.total for u in norm) == 200
+        assert not any(a["kind"] == "counter_reset" for a in anomalies)
+
+
+# 24. Year-boundary Codex carryover + legacy Codex 1.x cumulative shard guard
+def test_24_codex_year_boundary_and_legacy_shard_guard(tmp_path: Path) -> None:
+    log = tmp_path / "cross_year.jsonl"
+    rows = [
+        {"timestamp": "2025-12-30T10:00:00Z", "type": "session_meta", "payload": {"id": "s-cross", "session_id": "s-cross", "cwd": "/work/proj-y"}},
+        {"timestamp": "2025-12-30T10:05:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 10000, "output_tokens": 0, "cached_input_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": 10000}, "last_token_usage": {"input_tokens": 10000, "output_tokens": 0, "cached_input_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": 10000}}}},
+        {"timestamp": "2026-01-02T01:00:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 12500, "output_tokens": 0, "cached_input_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": 12500}, "last_token_usage": {"input_tokens": 2500, "output_tokens": 0, "cached_input_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": 2500}}}},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+
+    ws = tmp_path / "ws"
+    kr = KeyRing.load_or_create(ws)
+    w = ShardWriter(ws / "shards" / "h.codex.shard.ndjson.gz", shard_id="sh1", host_ref=kr.host_ref("h"), harness="codex", adapter_ver="2.0.0", origin="builtin", salt_scope="workspace")
+    CodexAdapter().collect([log], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+    w.close()
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    assert canon["summary"]["tokens_measured"] == 2500  # 2025 carried 10,000 NOT double-counted into 2026
+
+    # Legacy 1.0.0 cumulative Codex shard must be rejected on merge
+    from aiyear.core.merge import ShardIntegrityError
+
+    ws_old = tmp_path / "ws_old"
+    kr_old = KeyRing.load_or_create(ws_old)
+    w_old = ShardWriter(ws_old / "shards" / "old.codex.shard.ndjson.gz", shard_id="old1", host_ref=kr_old.host_ref("h"), harness="codex", adapter_ver="1.0.0", origin="builtin", salt_scope="workspace")
+    sid = kr_old.session_uid("codex", "s1")
+    w_old.write_session(session_uid=sid, project_key=None, source_id="src1", first_t="2026-05-01T01:00:00Z", last_t="2026-05-01T01:05:00Z")
+    w_old.write_usage(k=kr_old.event_key("codex", "u1"), dedup="strong", session_uid=sid, t="2026-05-01T01:00:00Z", model_raw="gpt-5", tok_in=100, tok_out=10, cache_r=0, cache_w=0, reason=0, cache_in_input=True, reason_in_output=True, tok_mode="cumulative", cum=110)
+    w_old.write_source(source_id="src1", bytes_total=10, files_seen=1, files_parsed=1, parse_errors=0, evidence_state="collected")
+    w_old.close()
+    with pytest.raises(ShardIntegrityError):
+        merge_and_reconcile(ws_old, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+
+
+# 25. Codex archived_sessions discovery + .zst decoding & missing-decoder PARTIAL warning
+def test_25_codex_zst_and_archived_sessions_support(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aiyear.adapters import codex as codex_mod
+    from aiyear.discover import build_collection_plan
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".codex" / "sessions").mkdir(parents=True)
+    (fake_home / ".codex" / "archived_sessions").mkdir(parents=True)
+    plan = build_collection_plan(AiyearConfig(year=2026, discovery="auto"), include_wsl=False, include_remote_enum=False, home_override=fake_home)
+    codex_entry = next(h for h in plan["harnesses"] if h["harness"] == "codex")
+    assert any("archived_sessions" in r for r in codex_entry["roots"])
+
+    # Simulate missing zst decoder -> warning propagated into source_warnings without crashing
+    zst_dummy = fake_home / ".codex" / "archived_sessions" / "rollout-00000000-0000-7000-8000-000000000099.jsonl.zst"
+    zst_dummy.write_bytes(b"not-real-zst")
+    monkeypatch.setattr(codex_mod, "_detect_zst_backend", lambda: None)
+
+    ws = tmp_path / "ws_zst"
+    kr = KeyRing.load_or_create(ws)
+    w = ShardWriter(ws / "shards" / "h.codex.shard.ndjson.gz", shard_id="sh1", host_ref=kr.host_ref("h"), harness="codex", adapter_ver="2.0.0", origin="builtin", salt_scope="workspace")
+    res = CodexAdapter().collect([zst_dummy], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+    w.close()
+    assert any("zst_decoder_missing" in msg for msg in res.warnings)
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    assert any("zst_decoder_missing" in msg for msg in canon["coverage"]["source_warnings"])
+
+
+# 26. Reported public models pass; account-ID bypasses, cross-vendor combos, and tampered JSON fail
+def test_26_provider_scoped_model_filter_and_account_id_hardening(tmp_path: Path) -> None:
+    reg = load_public_registry()
+    reported_public = [
+        "gpt-5.6-luna", "gpt-6-astra", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-5.3-codex-spark",
+        "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
+        "gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-pro-orchestrator-neon",
+        "composer-2.5", "codex-auto-review", "beam-contributor", "big-pickle", "amazon-ergo-1.0", "arrow-2",
+    ]
+    for m in reported_public:
+        assert is_closed_vocab_public_model(m, reg) == m, f"Expected public pass: {m}"
+
+    blocked = [
+        "gpt-v123456789012",
+        "gpt-6.123456789012",
+        "gpt-6--mini",
+        "claude-terra",
+        "gpt-hydrogen",
+        "mycorp-gpt4-prod",
+        "gpt-acme-internal",
+    ]
+    for m in blocked:
+        assert is_closed_vocab_public_model(m, reg) is None, f"Expected blocked: {m}"
+
+    # Verify independent model-slot validation catches tampered unverified model in public HTML
+    pub = tmp_path / "pub_tamper"
+    pub.mkdir()
+    tampered_json = json.dumps(
+        {
+            "schema_version": "aiyear.public/1.0",
+            "edition": "public",
+            "year": 2026,
+            "timezone": "Asia/Seoul",
+            "as_of": "2026-12-15",
+            "profile": {"display_name": "Dev", "handle": "@dev", "tagline": "Ledger"},
+            "hero": {"mode": "measured_only", "headline_tokens": 100, "is_approximate": False, "local_measured_tokens": 100, "official_tokens": 0, "segments": []},
+            "summary": {"sessions": 1, "main_sessions": 1, "subagent_sessions": 0, "tokens_measured": 100, "tokens_input": 80, "tokens_cached": 40, "tokens_output": 20, "tokens_reasoning": 0, "cache_hit_pct": 50.0, "events": 1, "active_days": 1, "longest_streak": 1, "current_streak": 1, "observed_harnesses": 1, "total_projects": 0},
+            "daily": [], "monthly": [], "weekdays": [], "hourly": [],
+            "harnesses": [], "models": [{"model": "mycorp-secret-deploy-01", "tokens": 100, "events": 1, "sessions": 1}],
+            "skills": [], "projects": [],
+            "speed_modes": {"fast": 0, "ultrafast": 0, "priority": 0},
+            "coverage": {"observed_harnesses": 1, "files_parsed": 1, "parse_errors": 0},
+        }
+    )
+    html = f'<!DOCTYPE html><html><body><script type="application/json" id="aiyear-data">{tampered_json}</script></body></html>'
+    (pub / "index.html").write_text(html, encoding="utf-8")
+    (pub / "poster.html").write_text(html, encoding="utf-8")
+    ver = verify_public_bundle(pub, baseline_tokens=set(), private_denylist=set())
+    assert ver["result"] == "FAIL"
+    assert any("unverified model label" in e for e in ver["errors"])
+
+
+# 27. Dual registry files stay byte-identical
+def test_27_registry_files_stay_in_sync() -> None:
+    repo = Path(__file__).resolve().parents[1]
+    c_bytes = (repo / "contracts" / "public_registry.toml").read_bytes()
+    d_bytes = (repo / "src" / "aiyear" / "data" / "public_registry.toml").read_bytes()
+    assert c_bytes == d_bytes

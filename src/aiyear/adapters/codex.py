@@ -1,9 +1,15 @@
-"""T0 Built-in Adapter: OpenAI Codex (~/.codex/sessions/**/*.jsonl)."""
+"""T0 Built-in Adapter: OpenAI Codex (~/.codex/sessions & archived_sessions, .jsonl + .zst)."""
 
 from __future__ import annotations
 
+import io
 import json
+import re
+import shutil
+import subprocess
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from aiyear.adapters.base import (
     AdapterCapabilities,
@@ -16,10 +22,123 @@ from aiyear.adapters.base import (
 from aiyear.core.projects import attribute_project, canonicalize_path_str
 from aiyear.crypto import KeyRing
 
+_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+_CODEX_EXT_RE = re.compile(r"\.(?:jsonl\.zst|jsonl|zst)$", re.IGNORECASE)
+_MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024  # 512 MB safety ceiling per compressed rollout
+
+
+class ZstDecoderUnavailableError(RuntimeError):
+    """Raised when a .zst file cannot be decoded because no zstd backend is installed."""
+
+
+def _detect_zst_backend() -> str | None:
+    try:
+        from compression import zstd as _stdlib_zstd  # type: ignore  # noqa: F401
+        return "stdlib"
+    except ImportError:
+        pass
+    try:
+        import zstandard as _zstandard  # type: ignore  # noqa: F401
+        return "zstandard"
+    except ImportError:
+        pass
+    if shutil.which("zstd"):
+        return "cli"
+    return None
+
+
+@contextmanager
+def _iter_codex_lines(fp: Path, zst_backend: str | None) -> Iterator[Iterator[str]]:
+    """Stream UTF-8 lines from plain .jsonl or zstd-compressed .jsonl.zst/.zst files."""
+    is_zst = fp.suffix.lower() == ".zst"
+    if not is_zst:
+        with fp.open("r", encoding="utf-8", errors="replace") as fh:
+            yield fh
+        return
+
+    if zst_backend is None:
+        raise ZstDecoderUnavailableError("No zstd decoder available (Python <3.14 without zstandard or zstd CLI).")
+
+    if zst_backend == "stdlib":
+        from compression import zstd  # type: ignore
+
+        with zstd.open(fp, mode="rt", encoding="utf-8", errors="replace") as fh:
+            yield fh
+        return
+
+    if zst_backend == "zstandard":
+        import zstandard  # type: ignore
+
+        dctx = zstandard.ZstdDecompressor()
+        with fp.open("rb") as raw_fh:
+            with dctx.stream_reader(raw_fh, closefd=False) as reader:
+                text_stream = io.TextIOWrapper(reader, encoding="utf-8", errors="replace")
+                yield text_stream
+        return
+
+    # CLI fallback: `zstd -dc`
+    proc = subprocess.Popen(
+        ["zstd", "-dc", "--", str(fp)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None
+    try:
+        text_stream = io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="replace")
+        yield text_stream
+    finally:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+        proc.wait(timeout=15)
+        if proc.returncode != 0:
+            raise OSError(f"zstd CLI failed with exit code {proc.returncode} on {fp.name}")
+
+
+def _extract_fallback_sid(fp: Path) -> str:
+    base = _CODEX_EXT_RE.sub("", fp.name)
+    m = _UUID_RE.search(base)
+    return m.group(0) if m else base
+
+
+def _extract_parent_ref(payload: dict) -> str | None:
+    for key in ("parent_thread_id", "parent_session_id", "forked_from_id"):
+        val = payload.get(key)
+        if val:
+            return str(val)
+    src = payload.get("source")
+    if isinstance(src, dict):
+        sub = src.get("subagent")
+        if isinstance(sub, dict):
+            ts = sub.get("thread_spawn")
+            if isinstance(ts, dict) and ts.get("parent_thread_id"):
+                return str(ts["parent_thread_id"])
+    return None
+
+
+def _is_subagent_source(payload: dict, parent_ref: str | None) -> bool:
+    if parent_ref:
+        return True
+    src = payload.get("source")
+    if isinstance(src, dict):
+        return "subagent" in src
+    return "subagent" in str(src or "").lower()
+
+
+def _usage_tuple(obj: dict) -> tuple[int, int, int, int, int]:
+    return (
+        max(0, int(obj.get("input_tokens") or 0)),
+        max(0, int(obj.get("output_tokens") or 0)),
+        max(0, int(obj.get("cached_input_tokens") or 0)),
+        max(0, int(obj.get("cache_write_input_tokens") or 0)),
+        max(0, int(obj.get("reasoning_output_tokens") or 0)),
+    )
+
 
 class CodexAdapter:
     harness = "codex"
-    adapter_ver = "1.0.0"
+    adapter_ver = "2.0.0"
     origin = "builtin"
     capabilities = AdapterCapabilities(tokens=True, models=True, skills=True, tools=True, projects=True)
 
@@ -36,14 +155,15 @@ class CodexAdapter:
     ) -> AdapterResult:
         files: list[Path] = []
         for root in roots:
-            if root.is_file() and root.suffix == ".jsonl":
+            if root.is_file() and _CODEX_EXT_RE.search(root.name):
                 files.append(root)
             elif root.is_dir():
-                files.extend(sorted(root.rglob("*.jsonl")))
+                for pat in ("*.jsonl", "*.jsonl.zst", "*.zst"):
+                    files.extend(root.rglob(pat))
 
         deduped_files: list[Path] = []
         total_bytes = 0
-        for fp in files:
+        for fp in sorted(set(files)):
             canon = (canonicalize_path_str(str(fp.resolve())) or str(fp.resolve())).lower()
             if canon in seen_realpaths:
                 continue
@@ -53,6 +173,9 @@ class CodexAdapter:
                 total_bytes += fp.stat().st_size
             except OSError:
                 pass
+
+        zst_backend = _detect_zst_backend()
+        unreadable_zst_count = 0
 
         res = AdapterResult(
             harness=self.harness,
@@ -66,21 +189,34 @@ class CodexAdapter:
         observed = False
 
         for fp in deduped_files:
-            native_sid = fp.stem
+            fallback_sid = _extract_fallback_sid(fp)
+            native_sid = fallback_sid
+            root_sid = fallback_sid
             cwd: str | None = None
             cur_model: str | None = None
             cur_tier: str | None = None
             parent_sid: str | None = None
             is_subagent = False
+            meta_seen = False
             first_t: str | None = None
             last_t: str | None = None
             file_had_error = False
+
+            # Track cumulative totals across ALL rows in file order (including prior-year rows)
+            # so year-boundary sessions emit only in-year deltas and never overcount carried totals.
+            prev_tot: tuple[int, int, int, int, int] | None = None
+            prev_sum: int | None = None
             usage_rows: list[dict] = []
             act_rows: list[dict] = []
+            bytes_read = 0
 
             try:
-                with fp.open("r", encoding="utf-8", errors="replace") as fh:
+                with _iter_codex_lines(fp, zst_backend) as fh:
                     for line_idx, line in enumerate(fh):
+                        bytes_read += len(line)
+                        if bytes_read > _MAX_DECOMPRESSED_BYTES:
+                            file_had_error = True
+                            break
                         line = line.strip()
                         if not line:
                             continue
@@ -99,15 +235,25 @@ class CodexAdapter:
                             payload = {}
 
                         if rtype == "session_meta":
-                            native_sid = str(payload.get("session_id") or payload.get("id") or native_sid)
+                            if meta_seen:
+                                # Forked subagents repeat the parent's session_meta on line 2; never overwrite own id.
+                                continue
+                            meta_seen = True
+                            parent_ref = _extract_parent_ref(payload)
+                            is_subagent = _is_subagent_source(payload, parent_ref)
+                            own_id = payload.get("id")
+                            sess_root = payload.get("session_id")
+                            if own_id:
+                                native_sid = str(own_id)
+                            elif is_subagent:
+                                native_sid = fallback_sid
+                            elif sess_root:
+                                native_sid = str(sess_root)
+                            root_sid = str(sess_root or parent_ref or native_sid)
+                            if parent_ref and str(parent_ref) != native_sid:
+                                parent_sid = str(parent_ref)
                             if payload.get("cwd"):
                                 cwd = str(payload["cwd"])
-                            if payload.get("parent_session_id"):
-                                parent_sid = str(payload["parent_session_id"])
-                                is_subagent = True
-                            src_val = str(payload.get("source") or "").lower()
-                            if "subagent" in src_val:
-                                is_subagent = True
                             meta_ts = parse_iso_to_utc_str(payload.get("timestamp"))
                             ts = ts or meta_ts
 
@@ -141,50 +287,93 @@ class CodexAdapter:
                                         )
                             elif ptype == "token_count":
                                 info = payload.get("info")
-                                if isinstance(info, dict) and ts and in_buffered_year_window(ts, year):
+                                if isinstance(info, dict):
                                     tot = info.get("total_token_usage")
                                     last = info.get("last_token_usage")
                                     inc_reason = bool(info.get("last_usage_includes_reasoning", True))
                                     if isinstance(tot, dict) and tot.get("total_tokens") is not None:
-                                        usage_rows.append(
-                                            {
-                                                "native_id": f"{native_sid}:tok:{rec.get('ordinal', line_idx)}:{ts}",
-                                                "dedup": "strong" if rec.get("ordinal") is not None else "weak",
-                                                "t": ts,
-                                                "model_raw": cur_model,
-                                                "in": int(tot.get("input_tokens") or 0),
-                                                "out": int(tot.get("output_tokens") or 0),
-                                                "cache_r": int(tot.get("cached_input_tokens") or 0),
-                                                "cache_w": int(tot.get("cache_write_input_tokens") or 0),
-                                                "reason": int(tot.get("reasoning_output_tokens") or 0),
-                                                "cache_in_input": True,
-                                                "reason_in_output": inc_reason,
-                                                "tok_mode": "cumulative",
-                                                "cum": int(tot.get("total_tokens") or 0),
-                                                "counter_scope": "session",
-                                                "service_tier": cur_tier,
-                                            }
-                                        )
+                                        cur_tot = _usage_tuple(tot)
+                                        cur_sum = max(0, int(tot.get("total_tokens") or 0))
+                                        last_tot = _usage_tuple(last) if isinstance(last, dict) else None
+
+                                        # Skip duplicate identical total_token_usage re-emissions
+                                        if prev_tot is not None and cur_tot == prev_tot:
+                                            continue
+
+                                        # Compute delta strictly in file order:
+                                        # - First reading or counter reset -> emit only last_token_usage (never full inherited total)
+                                        # - Normal advance -> emit cur_tot - prev_tot
+                                        if prev_tot is None or prev_sum is None:
+                                            delta_tot = last_tot if last_tot is not None else cur_tot
+                                        elif cur_sum < prev_sum or cur_tot[0] < prev_tot[0] or cur_tot[1] < prev_tot[1]:
+                                            delta_tot = last_tot if last_tot is not None else cur_tot
+                                        else:
+                                            delta_tot = (
+                                                max(0, cur_tot[0] - prev_tot[0]),
+                                                max(0, cur_tot[1] - prev_tot[1]),
+                                                max(0, cur_tot[2] - prev_tot[2]),
+                                                max(0, cur_tot[3] - prev_tot[3]),
+                                                max(0, cur_tot[4] - prev_tot[4]),
+                                            )
+
+                                        prev_tot = cur_tot
+                                        prev_sum = cur_sum
+
+                                        if sum(delta_tot) == 0:
+                                            continue
+
+                                        if ts and in_buffered_year_window(ts, year):
+                                            # Content-addressed root-scoped dedup key absorbs parent->child AND
+                                            # sibling(guardian)->child copied prefixes regardless of read order or shard split.
+                                            l_sig = last_tot if last_tot is not None else delta_tot
+                                            content_id = (
+                                                f"root|{root_sid}|"
+                                                f"c:{cur_tot[0]}:{cur_tot[1]}:{cur_tot[2]}:{cur_tot[3]}:{cur_tot[4]}|"
+                                                f"l:{l_sig[0]}:{l_sig[1]}:{l_sig[2]}:{l_sig[3]}:{l_sig[4]}"
+                                            )
+                                            usage_rows.append(
+                                                {
+                                                    "native_id": content_id,
+                                                    "dedup": "strong",
+                                                    "t": ts,
+                                                    "seq": line_idx,
+                                                    "model_raw": cur_model,
+                                                    "in": delta_tot[0],
+                                                    "out": delta_tot[1],
+                                                    "cache_r": delta_tot[2],
+                                                    "cache_w": delta_tot[3],
+                                                    "reason": delta_tot[4],
+                                                    "cache_in_input": True,
+                                                    "reason_in_output": inc_reason,
+                                                    "tok_mode": "delta",
+                                                    "cum": cur_sum,
+                                                    "counter_scope": None,
+                                                    "service_tier": cur_tier,
+                                                }
+                                            )
                                     elif isinstance(last, dict) and last.get("total_tokens") is not None:
-                                        usage_rows.append(
-                                            {
-                                                "native_id": f"{native_sid}:ltok:{rec.get('ordinal', line_idx)}:{ts}",
-                                                "dedup": "strong" if rec.get("ordinal") is not None else "weak",
-                                                "t": ts,
-                                                "model_raw": cur_model,
-                                                "in": int(last.get("input_tokens") or 0),
-                                                "out": int(last.get("output_tokens") or 0),
-                                                "cache_r": int(last.get("cached_input_tokens") or 0),
-                                                "cache_w": int(last.get("cache_write_input_tokens") or 0),
-                                                "reason": int(last.get("reasoning_output_tokens") or 0),
-                                                "cache_in_input": True,
-                                                "reason_in_output": inc_reason,
-                                                "tok_mode": "delta",
-                                                "cum": None,
-                                                "counter_scope": None,
-                                                "service_tier": cur_tier,
-                                            }
-                                        )
+                                        last_tot = _usage_tuple(last)
+                                        if sum(last_tot) > 0 and ts and in_buffered_year_window(ts, year):
+                                            usage_rows.append(
+                                                {
+                                                    "native_id": f"{native_sid}:ltok:{rec.get('ordinal', line_idx)}:{ts}",
+                                                    "dedup": "strong" if rec.get("ordinal") is not None else "weak",
+                                                    "t": ts,
+                                                    "seq": line_idx,
+                                                    "model_raw": cur_model,
+                                                    "in": last_tot[0],
+                                                    "out": last_tot[1],
+                                                    "cache_r": last_tot[2],
+                                                    "cache_w": last_tot[3],
+                                                    "reason": last_tot[4],
+                                                    "cache_in_input": True,
+                                                    "reason_in_output": inc_reason,
+                                                    "tok_mode": "delta",
+                                                    "cum": None,
+                                                    "counter_scope": None,
+                                                    "service_tier": cur_tier,
+                                                }
+                                            )
                             elif ptype == "user_message" and ts and in_buffered_year_window(ts, year):
                                 act_rows.append(
                                     {
@@ -215,9 +404,12 @@ class CodexAdapter:
                                 first_t = ts
                             if last_t is None or ts > last_t:
                                 last_t = ts
-            except OSError:
-                res.parse_errors += 1
+            except ZstDecoderUnavailableError:
+                unreadable_zst_count += 1
                 continue
+            except Exception:
+                # Truncated/corrupted zst frame or IO error: keep rows already read before the break
+                file_had_error = True
 
             if file_had_error:
                 res.parse_errors += 1
@@ -262,6 +454,7 @@ class CodexAdapter:
                     cum=u["cum"],
                     counter_scope=u["counter_scope"],
                     service_tier=u["service_tier"],
+                    seq=u["seq"],
                 )
                 res.usage_events += 1
 
@@ -275,6 +468,11 @@ class CodexAdapter:
                 )
                 res.act_events += 1
 
+        if unreadable_zst_count > 0:
+            res.warnings.append(
+                f"zst_decoder_missing: {unreadable_zst_count} compressed .zst Codex logs skipped "
+                "(install `pip install zstandard`, Python 3.14+, or `zstd` CLI)"
+            )
         if observed:
             res.evidence_state = "collected"
         writer.write_source(
@@ -284,5 +482,6 @@ class CodexAdapter:
             files_parsed=res.files_parsed,
             parse_errors=res.parse_errors,
             evidence_state=res.evidence_state,
+            warnings=res.warnings,
         )
         return res

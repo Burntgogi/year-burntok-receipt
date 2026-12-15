@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-def load_zoneinfo(tz_name: str) -> ZoneInfo:
+def load_zoneinfo(tz_name: str) -> tzinfo:
+    if tz_name.strip().upper() in ("UTC", "ETC/UTC", "Z"):
+        return timezone.utc
     try:
         return ZoneInfo(tz_name)
     except ZoneInfoNotFoundError as exc:
@@ -26,7 +28,7 @@ def parse_utc(utc_iso: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def to_local_dt(utc_iso: str, tz: ZoneInfo) -> datetime:
+def to_local_dt(utc_iso: str, tz: tzinfo) -> datetime:
     return parse_utc(utc_iso).astimezone(tz)
 
 

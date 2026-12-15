@@ -1,4 +1,4 @@
-"""Closed public registry + closed-vocabulary grammar filter for models and harnesses."""
+"""Closed provider-scoped public registry + strict account-ID & private-token guard for models and harnesses."""
 
 from __future__ import annotations
 
@@ -13,8 +13,17 @@ _BEDROCK_ARN_RE = re.compile(
     r"^arn:aws[^:]*:bedrock:[^:]*:[^:]*:(?:foundation-model|inference-profile)/(.+)$",
     re.IGNORECASE,
 )
-_REGION_PREFIX_RE = re.compile(r"^(?:us|eu|ap|global|anthropic|openai|google|deepseek|qwen|xai|mistral|meta)[./:]", re.IGNORECASE)
-_VERSION_TOKEN_RE = re.compile(r"^(?:v?\d+(?:\.\d+)*|\d{8}|\d{4}-\d{2}-\d{2}|\d+b|\d+k|a\d+b)$", re.IGNORECASE)
+_REGION_PREFIX_RE = re.compile(
+    r"^(?:us|eu|ap|global|anthropic|openai|google|deepseek|qwen|xai|mistral|meta|vercel)[./:]",
+    re.IGNORECASE,
+)
+# Tight numeric/version token grammar: at most 4 digits per numeric segment (blocks 6+ digit account IDs like v123456789012 or 6.123456789012)
+_VERSION_TOKEN_RE = re.compile(
+    r"^(?:v?\d{1,3}(?:\.\d{1,3}){0,2}|\d{1,3}[bk]|a\d{1,3}b)$",
+    re.IGNORECASE,
+)
+_VALID_SNAPSHOT_DATE_RE = re.compile(r"^(?:20\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$")
+_TRAILING_DATE_RE = re.compile(r"-(?:20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))$")
 _SAFE_ALLOW_MODEL_RE = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,40}$")
 _SIX_DIGITS_RE = re.compile(r"\d{6,}")
 
@@ -44,60 +53,93 @@ def normalize_model_raw(raw: str | None) -> str:
     return s.strip().lower()
 
 
-def validate_explicit_allow_model(candidate: str, private_tokens: set[str]) -> tuple[bool, str]:
-    """Validate user-supplied --public-allow-model string against safety grammar & private token collision."""
+def _collides_with_private_tokens(candidate: str, private_tokens: set[str]) -> bool:
     c = candidate.strip().lower()
-    if not _SAFE_ALLOW_MODEL_RE.match(c):
-        return False, f"Invalid format for public allow-model: {candidate!r}"
-    if _SIX_DIGITS_RE.search(c):
-        return False, f"Rejected allow-model containing >=6 consecutive digits (account ID guard): {candidate!r}"
     c_parts = set(re.split(r"[^a-z0-9]+", c))
     for pt in private_tokens:
         p = pt.strip().lower()
         if len(p) >= 4 and (p == c or p in c_parts):
-            return False, f"Rejected allow-model overlapping private token: {candidate!r}"
+            return True
+    return False
+
+
+def validate_explicit_allow_model(candidate: str, private_tokens: set[str]) -> tuple[bool, str]:
+    """Validate user-supplied --public-allow-model string against safety grammar & private token collision."""
+    c = candidate.strip().lower()
+    if "--" in c or not _SAFE_ALLOW_MODEL_RE.match(c):
+        return False, f"Invalid format for public allow-model: {candidate!r}"
+    if _SIX_DIGITS_RE.search(c):
+        return False, f"Rejected allow-model containing >=6 consecutive digits (account ID guard): {candidate!r}"
+    if _collides_with_private_tokens(c, private_tokens):
+        return False, f"Rejected allow-model overlapping private token: {candidate!r}"
     return True, c
 
 
-def is_closed_vocab_public_model(norm: str, registry: dict[str, Any]) -> str | None:
-    """Return canonical public model label if allowed by exact catalog or closed vocabulary grammar; else None."""
+def _provider_grammar_maps(registry: dict[str, Any]) -> tuple[set[str], dict[str, set[str]]]:
+    models_cfg = registry.get("models", {})
+    grammar = models_cfg.get("grammar", {})
+    shared = set(grammar.get("shared_tokens", [])) | set(grammar.get("allowed_tokens", []))
+    provider_tokens: dict[str, set[str]] = {}
+    raw_pt = models_cfg.get("provider_tokens", {})
+    if isinstance(raw_pt, dict) and raw_pt:
+        for pref, extras in raw_pt.items():
+            provider_tokens[str(pref).lower()] = shared | {str(t).lower() for t in extras}
+    else:
+        for pref in grammar.get("prefixes", []):
+            provider_tokens[str(pref).lower()] = set(shared)
+    return shared, provider_tokens
+
+
+def is_closed_vocab_public_model(
+    norm: str,
+    registry: dict[str, Any],
+    *,
+    private_tokens: set[str] | None = None,
+) -> str | None:
+    """Return canonical public model label if allowed by exact catalog or provider-scoped grammar; else None."""
     if not norm or norm == "unknown":
         return None
+    if "--" in norm or ".." in norm:
+        return None
+    if private_tokens and _collides_with_private_tokens(norm, private_tokens):
+        return None
+
     exact: dict[str, str] = registry.get("models", {}).get("exact", {})
     if norm in exact:
         return exact[norm]
 
-    # Strip trailing -YYYYMMDD snapshot date for exact lookup
-    no_date = re.sub(r"-(?:20\d{6}|20\d{2}-\d{2}-\d{2})$", "", norm)
+    no_date = _TRAILING_DATE_RE.sub("", norm)
     if no_date in exact:
         return exact[no_date]
 
-    grammar = registry.get("models", {}).get("grammar", {})
-    prefixes = set(grammar.get("prefixes", []))
-    allowed_tokens = set(grammar.get("allowed_tokens", []))
-
-    # Must contain only lowercase alnum, hyphen, dot; reject >=6 consecutive digits unless valid 8-digit date
     if not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{1,48}", norm):
         return None
 
-    tokens = [t for t in norm.split("-") if t]
-    if not tokens:
-        return None
-    if tokens[0] not in prefixes:
+    _, provider_tokens = _provider_grammar_maps(registry)
+    # Strip valid trailing snapshot date (-YYYYMMDD or -YYYY-MM-DD) before token validation
+    base = no_date or norm
+    tokens = base.split("-")
+    if any(not t for t in tokens):
         return None
 
-    for tok in tokens[1:]:
-        if tok in allowed_tokens:
+    prefix = tokens[0]
+    allowed_for_prefix = provider_tokens.get(prefix)
+    if allowed_for_prefix is None:
+        return None
+
+    for idx, tok in enumerate(tokens[1:], start=1):
+        is_last = idx == len(tokens) - 1
+        if tok in allowed_for_prefix:
             continue
+        if is_last and _VALID_SNAPSHOT_DATE_RE.match(tok):
+            continue
+        if _SIX_DIGITS_RE.search(tok):
+            return None
         if _VERSION_TOKEN_RE.match(tok):
-            # Allow 8-digit date 2020xxxx..2039xxxx, block arbitrary long numeric IDs
-            if len(tok) >= 6 and tok.isdigit():
-                if not (len(tok) == 8 and tok.startswith("20")):
-                    return None
             continue
         return None
 
-    return no_date or norm
+    return base
 
 
 class PublicLabelMapper:
@@ -113,10 +155,10 @@ class PublicLabelMapper:
         self.registry = registry or load_public_registry()
         self.allowed_harnesses = set(self.registry.get("harnesses", {}).get("allowed", []))
         self.harness_labels: dict[str, str] = dict(self.registry.get("harness_labels", {}))
+        self.private_tokens: set[str] = set(private_tokens or set())
         self.explicit_allowed: set[str] = set()
-        ptoks = private_tokens or set()
         for m in explicit_allow_models or []:
-            ok, val = validate_explicit_allow_model(m, ptoks)
+            ok, val = validate_explicit_allow_model(m, self.private_tokens)
             if ok:
                 self.explicit_allowed.add(val)
 
@@ -140,27 +182,25 @@ class PublicLabelMapper:
                     "main_sessions": int(row["main_sessions"]),
                     "subagent_sessions": int(row["subagent_sessions"]),
                     "tokens": int(row["tokens"]),
+                    "tokens_input": int(row.get("tokens_input", 0)),
+                    "tokens_cached": int(row.get("tokens_cached", 0)),
+                    "tokens_output": int(row.get("tokens_output", 0)),
+                    "tokens_reasoning": int(row.get("tokens_reasoning", 0)),
                     "events": int(row["events"]),
-                    "tokens_input": int(row.get("tokens_input", 0) or 0),
-                    "tokens_cached": int(row.get("tokens_cached", 0) or 0),
-                    "tokens_output": int(row.get("tokens_output", 0) or 0),
-                    "tokens_reasoning": int(row.get("tokens_reasoning", 0) or 0),
                 }
             )
         return out, other_idx
 
     def map_models(self, models: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str], bool]:
         """Return (mapped_models, redacted_raw_models, top_model_is_redacted)."""
-        # Aggregate first by mapped public label so aliases merge cleanly
         merged: dict[str, dict[str, int]] = {}
-        order: list[str] = []
         redacted_raw: list[str] = []
         other_idx = 0
 
         for row in models:
             raw = str(row.get("model_raw") or "")
             norm = normalize_model_raw(raw)
-            pub = is_closed_vocab_public_model(norm, self.registry)
+            pub = is_closed_vocab_public_model(norm, self.registry, private_tokens=self.private_tokens)
             if pub is None and norm in self.explicit_allowed:
                 pub = norm
             if pub is None:
@@ -171,7 +211,6 @@ class PublicLabelMapper:
 
             if pub not in merged:
                 merged[pub] = {"tokens": 0, "events": 0, "sessions": 0}
-                order.append(pub)
             merged[pub]["tokens"] += int(row["tokens"])
             merged[pub]["events"] += int(row["events"])
             merged[pub]["sessions"] += int(row["sessions"])

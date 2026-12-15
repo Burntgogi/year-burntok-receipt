@@ -3,6 +3,13 @@
 ## 1. Zero-Config Auto-Discovery
 Run `aiyear discover --year 2026` to inspect local and WSL harnesses without connecting to any remote host.
 
+For Codex, discovery automatically scans both `sessions/` and `archived_sessions/` (respecting `$CODEX_HOME` if set) and reads plain `.jsonl` as well as zstd-compressed `.jsonl.zst`/`.zst` logs. If you have moved older logs into a custom cold-storage directory, declare it explicitly under `[paths]` in `aiyear.toml` (external cold-storage manifests are never auto-followed):
+
+```toml
+[paths]
+codex = ["/path/to/CodexColdStorage"]
+```
+
 ## 2. Explicit Configuration (`aiyear.toml`)
 Place `aiyear.toml` inside `AIYEAR_HOME` (never inside a Git repo):
 - `discovery = "auto"`: discover everything locally.

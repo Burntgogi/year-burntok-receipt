@@ -72,9 +72,14 @@ class DiscoveredRemote:
     note: str = ""
 
 
-def _default_harness_roots(home: Path, appdata: Path | None = None) -> dict[str, list[Path]]:
+def _default_harness_roots(home: Path, appdata: Path | None = None, *, use_env: bool = True) -> dict[str, list[Path]]:
+    codex_base = Path(os.environ["CODEX_HOME"]).expanduser() if (use_env and os.environ.get("CODEX_HOME")) else (home / ".codex")
+    codex_roots = [codex_base / "sessions", codex_base / "archived_sessions"]
+    if codex_base != (home / ".codex"):
+        codex_roots.extend([home / ".codex" / "sessions", home / ".codex" / "archived_sessions"])
+
     out: dict[str, list[Path]] = {
-        "codex": [home / ".codex" / "sessions"],
+        "codex": codex_roots,
         "claude_code": [home / ".claude" / "projects"],
         "opencode": [home / ".local" / "share" / "opencode"],
         "gemini_cli": [home / ".gemini" / "tmp"],
@@ -290,7 +295,7 @@ def build_collection_plan(
         # WSL filesystem roots
         if wsl_homes and h in local_defaults:
             for distro, w_home in wsl_homes:
-                w_defaults = _default_harness_roots(w_home)
+                w_defaults = _default_harness_roots(w_home, use_env=False)
                 for wp in w_defaults.get(h, []):
                     try:
                         if wp.exists():

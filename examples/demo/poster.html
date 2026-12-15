@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1600">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+
+<link rel="icon" href="data:,">
+<title>aiyear poster</title>
+<style>
+:root{
+  --paper:#FAF9F6;--surface:#FFFFFF;--ink:#111113;--ink-2:#4A4A50;--ink-3:#656560;--rule:#E6E3DC;--rule-2:#CFCBC2;
+  --accent:#0057FF;--accent-tint:#7FA6FF;--accent-soft:#E9EFFD;--teal:#0D9488;--teal-tint:#8FCFC8;
+  --s0:#E3E0D8;--s1:#D3DFFB;--s2:#9AB6F7;--s3:#4F85FA;--s4:#0057FF;--s5:#002E8F;
+  --sans:"Pretendard Variable","Pretendard","Inter","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+  --mono:"JetBrains Mono","IBM Plex Mono","SFMono-Regular",Consolas,"Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:2000px;overflow:hidden}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
+  -webkit-font-smoothing:antialiased;padding:52px 80px 42px;position:relative;
+  display:grid;grid-template-rows:auto auto auto auto auto minmax(0,1fr) auto}
+.priv-bar{position:absolute;top:0;left:0;right:0;height:30px;background:#991B1B;color:#FFF;font-family:var(--mono);font-size:12.5px;
+  letter-spacing:.14em;display:none;align-items:center;justify-content:center}
+.priv-bar.show{display:flex}
+.mono{font-family:var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.k{font-family:var(--mono);font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+.head{display:flex;justify-content:space-between;align-items:center;gap:24px;height:40px;border-bottom:2px solid var(--ink);font-size:14.5px}
+.head span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head .l{color:var(--ink-2)}
+.head .l b{font-weight:700;color:var(--ink)}
+.head .rt{color:var(--ink-3);flex:none}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:40px;margin-top:26px;height:336px}
+.hero .hl{min-width:0}
+.big{font-weight:250;font-size:222px;letter-spacing:-.021em;line-height:.94;margin:16px 0 0 -10px;white-space:nowrap}
+.big .u{font-size:84px;font-weight:400;letter-spacing:-.02em;color:var(--ink-2);margin-left:10px}
+.sub{display:flex;gap:28px;align-items:baseline;margin-top:26px;white-space:nowrap}
+.sub .tk{font-family:var(--mono);font-size:22px;letter-spacing:.12em;color:var(--accent);font-weight:600}
+.sub .raw{font-family:var(--mono);font-size:16px;color:var(--ink-3)}
+.src{font-size:16px;color:var(--ink-2);margin-top:10px;line-height:1.5}
+.src b{color:var(--ink);font-weight:600}
+.prof{border-left:1px solid var(--rule-2);padding:4px 0 10px 36px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.ava{width:84px;height:84px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-size:36px;
+  font-weight:600;position:relative;margin:7px 0 0 7px}
+.ava::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:1px solid var(--rule-2)}
+.prof .nm{font-size:34px;font-weight:600;letter-spacing:-.02em;margin-top:22px;line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prof .hd{font-size:18px;color:var(--ink-3);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prof .tg{font-size:13.5px;color:var(--ink-3);margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prof p{font-size:15.5px;line-height:1.62;color:var(--ink-2);word-break:keep-all}
+.prof p b{color:var(--ink);font-weight:600}
+.pill{display:grid;grid-template-columns:repeat(5,1fr);border:1.5px solid var(--ink);border-radius:999px;height:86px;align-items:center;background:var(--surface);margin-top:22px}
+.pill>div{padding:0 26px;border-left:1px solid var(--rule-2);height:62px;display:flex;flex-direction:column;justify-content:center;min-width:0}
+.pill>div:first-child{border-left:0;padding-left:44px}
+.pill .v{font-size:31px;font-weight:600;letter-spacing:-.025em;line-height:1.15;white-space:nowrap}
+.pill .v small{font-size:19px;font-weight:500;color:var(--ink-2);margin-left:3px}
+.pill .k{font-size:11.5px}
+.pill>div:first-child .v{color:var(--accent)}
+.sec{margin-top:28px}
+.sec-h{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--ink);padding-top:12px;height:40px}
+.sec-h h2{font-size:15px;font-family:var(--mono);letter-spacing:.14em;font-weight:600;text-transform:uppercase;white-space:nowrap}
+.sec-h h2 span{color:var(--ink-3);font-weight:400;margin-left:12px;text-transform:none;letter-spacing:.08em}
+.legend{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;color:var(--ink-3);letter-spacing:.04em;white-space:nowrap}
+.legend i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.legend .gap{margin-left:12px}
+svg{display:block;overflow:visible}
+svg text{font-family:var(--mono);font-size:12.5px;fill:var(--ink-3);letter-spacing:.04em}
+svg text.lab{font-family:var(--sans);font-size:15px;fill:var(--ink);font-weight:600;letter-spacing:0}
+svg text.lab2{font-family:var(--sans);font-size:13.5px;fill:var(--ink-2);letter-spacing:0}
+svg text.wd{font-family:var(--sans);font-size:13px;letter-spacing:0}
+svg text.in{font-family:var(--sans);font-size:16px;font-weight:600;letter-spacing:0}
+svg text.in2{font-family:var(--mono);font-size:12.5px;letter-spacing:.04em}
+svg tspan.scope{font-family:var(--sans);font-size:13.5px;font-weight:600;letter-spacing:0;fill:var(--ink)}
+svg tspan.scope.z{fill:var(--teal)}
+.grid{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;column-gap:64px;row-gap:26px;margin-top:26px;min-height:0}
+.cell{border-top:1px solid var(--ink);padding-top:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.cell h3{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-family:var(--mono);font-size:14px;letter-spacing:.14em;
+  text-transform:uppercase;font-weight:600;margin-bottom:10px;white-space:nowrap}
+.cell h3 span{color:var(--ink-3);font-weight:400;font-size:12px;letter-spacing:.06em;text-transform:none;display:flex;align-items:center;gap:4px}
+.anchor{margin-top:auto;padding-top:14px}
+.r{display:grid;grid-template-columns:26px 236px minmax(0,1fr) 104px;gap:12px;align-items:center;height:28px;border-bottom:1px solid var(--rule);font-size:15px;flex:none}
+.r .rk{font-family:var(--mono);font-size:12px;color:var(--ink-3)}
+.r .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.r .nm.c{font-family:var(--mono);font-size:13.5px;letter-spacing:0}
+.r .tr{height:6px;position:relative;background:var(--rule);border-radius:3px}
+.r .tr i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--accent)}
+.r .tr.dual{height:12px;border-radius:0;background:linear-gradient(var(--rule),var(--rule)) 0 0/100% 4px no-repeat,linear-gradient(var(--rule),var(--rule)) 0 100%/100% 5px no-repeat}
+.r .tr.dual i.g{background:var(--ink-3);opacity:.55;top:0;bottom:auto;height:4px;border-radius:2px}
+.r .tr.dual i.a{top:auto;bottom:0;height:5px}
+.r .vv{text-align:right;font-weight:600;white-space:nowrap}
+.r .vv small{font-weight:400;color:var(--ink-3);font-size:12px}
+.r.pr{grid-template-columns:26px 300px minmax(0,1fr) 72px;height:24.5px}
+.r.pr .tr i{background:var(--ink)}
+.blur{display:inline-block;height:11px;width:132px;border-radius:5px;background:linear-gradient(90deg,var(--ink-2),var(--ink-3));filter:blur(5px);opacity:.48}
+.r .vv.minor{font-weight:500;color:var(--ink-2)}
+.r.sk.few .vv{font-size:17px}
+.r .ld{height:0;border-bottom:1.5px dotted var(--rule-2)}
+.stk{display:flex;gap:2px;height:14px}
+.stk>div{height:100%;min-width:2px}
+.stk>div:first-child{border-radius:3px 0 0 3px}
+.stk>div:last-child{border-radius:0 3px 3px 0}
+.kv{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:9px;font-size:13px;color:var(--ink-2)}
+.kv b{color:var(--ink);font-weight:600}
+.sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.tiers-h{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--ink-3);font-family:var(--mono);letter-spacing:.06em}
+.tiers{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--rule-2);margin-top:8px}
+.tiers>div{padding:10px 0 0 16px;border-left:1px solid var(--rule)}
+.tiers>div:first-child{border-left:0;padding-left:0}
+.tiers .v{font-size:34px;font-weight:300;letter-spacing:-.04em;line-height:1.1;margin-top:2px}
+.tiers .v.z{color:var(--ink-3)}
+.tiers .k{font-size:11.5px;letter-spacing:.1em}
+.tiers p{font-size:12.5px;color:var(--ink-3);margin-top:2px}
+.colo{border-top:1px solid var(--ink);padding-top:12px;margin-top:26px;display:flex;justify-content:space-between;gap:24px;font-size:13px;color:var(--ink-2)}
+.colo span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.colo .mono{font-size:12px;color:var(--ink-3);white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="priv-bar" id="priv-bar"></div>
+<script type="application/json" id="aiyear-data">{"schema_version":"aiyear.public/1.0","edition":"public","year":2026,"timezone":"Asia/Seoul","as_of":"2026-12-12","profile":{"display_name":"Demo Builder","handle":"@aiyear-demo","tagline":"Synthetic zero-PII annual AI ledger"},"hero":{"mode":"measured_only","headline_tokens":3501636970,"is_approximate":false,"local_measured_tokens":3501636970,"official_tokens":0,"segments":[{"label":"Local measured","tokens":3501636970,"style":"solid","provenance":"measured"}]},"summary":{"sessions":3787,"main_sessions":2088,"subagent_sessions":1699,"tokens_measured":3501636970,"tokens_input":3410458876,"tokens_cached":2984653915,"tokens_output":87997220,"tokens_reasoning":30819348,"tokens_other":3180874,"cache_hit_pct":87.5,"events":9920,"active_days":276,"longest_streak":14,"current_streak":14,"observed_harnesses":5,"total_projects":12},"daily":[{"date":"2026-01-01","month":1,"weekday":3,"sessions":2,"main_sessions":2,"tokens":730936,"events":3},{"date":"2026-01-02","month":1,"weekday":4,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-01-03","month":1,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-01-04","month":1,"weekday":6,"sessions":3,"main_sessions":2,"tokens":3366205,"events":19},{"date":"2026-01-05","month":1,"weekday":0,"sessions":12,"main_sessions":4,"tokens":7804562,"events":33},{"date":"2026-01-06","month":1,"weekday":1,"sessions":2,"main_sessions":1,"tokens":1472801,"events":5},{"date":"2026-01-07","month":1,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-01-08","month":1,"weekday":3,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-01-09","month":1,"weekday":4,"sessions":6,"main_sessions":4,"tokens":2024438,"events":8},{"date":"2026-01-10","month":1,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-01-11","month":1,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-01-12","month":1,"weekday":0,"sessions":3,"main_sessions":2,"tokens":2542891,"events":9},{"date":"2026-01-13","month":1,"weekday":1,"sessions":6,"main_sessions":4,"tokens":4157201,"events":19},{"date":"2026-01-14","month":1,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-01-15","month":1,"weekday":3,"sessions":13,"main_sessions":9,"tokens":7030876,"events":28},{"date":"2026-01-16","month":1,"weekday":4,"sessions":4,"main_sessions":3,"tokens":3930462,"events":9},{"date":"2026-01-17","month":1,"weekday":5,"sessions":9,"main_sessions":2,"tokens":2212710,"events":18},{"date":"2026-01-18","month":1,"weekday":6,"sessions":2,"main_sessions":1,"tokens":1984271,"events":8},{"date":"2026-01-19","month":1,"weekday":0,"sessions":22,"main_sessions":11,"tokens":9672638,"events":37},{"date":"2026-01-20","month":1,"weekday":1,"sessions":22,"main_sessions":11,"tokens":19193124,"events":72},{"date":"2026-01-21","month":1,"weekday":2,"sessions":6,"main_sessions":4,"tokens":4928843,"events":17},{"date":"2026-01-22","month":1,"weekday":3,"sessions":3,"main_sessions":1,"tokens":1658808,"events":9},{"date":"2026-01-23","month":1,"weekday":4,"sessions":20,"main_sessions":9,"tokens":13471798,"events":61},{"date":"2026-01-24","month":1,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-01-25","month":1,"weekday":6,"sessions":8,"main_sessions":2,"tokens":3636618,"events":15},{"date":"2026-01-26","month":1,"weekday":0,"sessions":7,"main_sessions":3,"tokens":6739356,"events":22},{"date":"2026-01-27","month":1,"weekday":1,"sessions":6,"main_sessions":3,"tokens":2841649,"events":16},{"date":"2026-01-28","month":1,"weekday":2,"sessions":1,"main_sessions":1,"tokens":1846101,"events":8},{"date":"2026-01-29","month":1,"weekday":3,"sessions":7,"main_sessions":4,"tokens":2414216,"events":10},{"date":"2026-01-30","month":1,"weekday":4,"sessions":6,"main_sessions":6,"tokens":4152973,"events":12},{"date":"2026-01-31","month":1,"weekday":5,"sessions":6,"main_sessions":4,"tokens":4246859,"events":16},{"date":"2026-02-01","month":2,"weekday":6,"sessions":0,"main_sessions":0,"tokens":1843631,"events":7},{"date":"2026-02-02","month":2,"weekday":0,"sessions":16,"main_sessions":7,"tokens":8631300,"events":39},{"date":"2026-02-03","month":2,"weekday":1,"sessions":1,"main_sessions":1,"tokens":320885,"events":2},{"date":"2026-02-04","month":2,"weekday":2,"sessions":11,"main_sessions":7,"tokens":10268346,"events":42},{"date":"2026-02-05","month":2,"weekday":3,"sessions":6,"main_sessions":5,"tokens":2342283,"events":9},{"date":"2026-02-06","month":2,"weekday":4,"sessions":4,"main_sessions":4,"tokens":3951165,"events":11},{"date":"2026-02-07","month":2,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-08","month":2,"weekday":6,"sessions":10,"main_sessions":3,"tokens":7485155,"events":30},{"date":"2026-02-09","month":2,"weekday":0,"sessions":8,"main_sessions":3,"tokens":4380176,"events":15},{"date":"2026-02-10","month":2,"weekday":1,"sessions":4,"main_sessions":4,"tokens":3908771,"events":11},{"date":"2026-02-11","month":2,"weekday":2,"sessions":11,"main_sessions":6,"tokens":10864326,"events":43},{"date":"2026-02-12","month":2,"weekday":3,"sessions":22,"main_sessions":10,"tokens":15245726,"events":63},{"date":"2026-02-13","month":2,"weekday":4,"sessions":11,"main_sessions":7,"tokens":6742096,"events":30},{"date":"2026-02-14","month":2,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-15","month":2,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-16","month":2,"weekday":0,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-17","month":2,"weekday":1,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-18","month":2,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-19","month":2,"weekday":3,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-20","month":2,"weekday":4,"sessions":10,"main_sessions":4,"tokens":4061795,"events":23},{"date":"2026-02-21","month":2,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-22","month":2,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-23","month":2,"weekday":0,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-02-24","month":2,"weekday":1,"sessions":4,"main_sessions":3,"tokens":2774790,"events":12},{"date":"2026-02-25","month":2,"weekday":2,"sessions":23,"main_sessions":16,"tokens":16946731,"events":59},{"date":"2026-02-26","month":2,"weekday":3,"sessions":18,"main_sessions":11,"tokens":6845117,"events":34},{"date":"2026-02-27","month":2,"weekday":4,"sessions":11,"main_sessions":9,"tokens":14042542,"events":36},{"date":"2026-02-28","month":2,"weekday":5,"sessions":3,"main_sessions":3,"tokens":1588785,"events":3},{"date":"2026-03-01","month":3,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-03-02","month":3,"weekday":0,"sessions":8,"main_sessions":6,"tokens":3383515,"events":14},{"date":"2026-03-03","month":3,"weekday":1,"sessions":74,"main_sessions":36,"tokens":62036182,"events":190},{"date":"2026-03-04","month":3,"weekday":2,"sessions":6,"main_sessions":4,"tokens":7166122,"events":15},{"date":"2026-03-05","month":3,"weekday":3,"sessions":12,"main_sessions":7,"tokens":9306610,"events":31},{"date":"2026-03-06","month":3,"weekday":4,"sessions":39,"main_sessions":19,"tokens":29415594,"events":96},{"date":"2026-03-07","month":3,"weekday":5,"sessions":15,"main_sessions":10,"tokens":16540198,"events":38},{"date":"2026-03-08","month":3,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-03-09","month":3,"weekday":0,"sessions":16,"main_sessions":9,"tokens":10546937,"events":37},{"date":"2026-03-10","month":3,"weekday":1,"sessions":0,"main_sessions":0,"tokens":4317812,"events":10},{"date":"2026-03-11","month":3,"weekday":2,"sessions":33,"main_sessions":13,"tokens":27530232,"events":92},{"date":"2026-03-12","month":3,"weekday":3,"sessions":19,"main_sessions":10,"tokens":16808778,"events":56},{"date":"2026-03-13","month":3,"weekday":4,"sessions":6,"main_sessions":4,"tokens":3061287,"events":8},{"date":"2026-03-14","month":3,"weekday":5,"sessions":14,"main_sessions":4,"tokens":13046949,"events":45},{"date":"2026-03-15","month":3,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-03-16","month":3,"weekday":0,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-03-17","month":3,"weekday":1,"sessions":9,"main_sessions":7,"tokens":8468113,"events":25},{"date":"2026-03-18","month":3,"weekday":2,"sessions":5,"main_sessions":3,"tokens":1492309,"events":7},{"date":"2026-03-19","month":3,"weekday":3,"sessions":6,"main_sessions":5,"tokens":5924591,"events":20},{"date":"2026-03-20","month":3,"weekday":4,"sessions":20,"main_sessions":11,"tokens":17457333,"events":45},{"date":"2026-03-21","month":3,"weekday":5,"sessions":9,"main_sessions":5,"tokens":7433351,"events":19},{"date":"2026-03-22","month":3,"weekday":6,"sessions":2,"main_sessions":2,"tokens":3618261,"events":7},{"date":"2026-03-23","month":3,"weekday":0,"sessions":16,"main_sessions":9,"tokens":12217427,"events":44},{"date":"2026-03-24","month":3,"weekday":1,"sessions":7,"main_sessions":6,"tokens":8142762,"events":20},{"date":"2026-03-25","month":3,"weekday":2,"sessions":23,"main_sessions":11,"tokens":12467233,"events":40},{"date":"2026-03-26","month":3,"weekday":3,"sessions":15,"main_sessions":8,"tokens":11740193,"events":26},{"date":"2026-03-27","month":3,"weekday":4,"sessions":7,"main_sessions":7,"tokens":11859523,"events":23},{"date":"2026-03-28","month":3,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-03-29","month":3,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-03-30","month":3,"weekday":0,"sessions":5,"main_sessions":5,"tokens":5124811,"events":11},{"date":"2026-03-31","month":3,"weekday":1,"sessions":13,"main_sessions":8,"tokens":18995205,"events":54},{"date":"2026-04-01","month":4,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-04-02","month":4,"weekday":3,"sessions":36,"main_sessions":15,"tokens":42979960,"events":90},{"date":"2026-04-03","month":4,"weekday":4,"sessions":27,"main_sessions":13,"tokens":29070372,"events":56},{"date":"2026-04-04","month":4,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-04-05","month":4,"weekday":6,"sessions":17,"main_sessions":9,"tokens":17857175,"events":39},{"date":"2026-04-06","month":4,"weekday":0,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-04-07","month":4,"weekday":1,"sessions":8,"main_sessions":7,"tokens":14159168,"events":19},{"date":"2026-04-08","month":4,"weekday":2,"sessions":89,"main_sessions":42,"tokens":114395603,"events":237},{"date":"2026-04-09","month":4,"weekday":3,"sessions":14,"main_sessions":9,"tokens":23549877,"events":43},{"date":"2026-04-10","month":4,"weekday":4,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-04-11","month":4,"weekday":5,"sessions":24,"main_sessions":11,"tokens":28692972,"events":65},{"date":"2026-04-12","month":4,"weekday":6,"sessions":7,"main_sessions":4,"tokens":11717862,"events":17},{"date":"2026-04-13","month":4,"weekday":0,"sessions":40,"main_sessions":20,"tokens":40262760,"events":93},{"date":"2026-04-14","month":4,"weekday":1,"sessions":11,"main_sessions":6,"tokens":13271294,"events":27},{"date":"2026-04-15","month":4,"weekday":2,"sessions":7,"main_sessions":6,"tokens":11654123,"events":21},{"date":"2026-04-16","month":4,"weekday":3,"sessions":20,"main_sessions":10,"tokens":23622802,"events":51},{"date":"2026-04-17","month":4,"weekday":4,"sessions":8,"main_sessions":6,"tokens":19086703,"events":27},{"date":"2026-04-18","month":4,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-04-19","month":4,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-04-20","month":4,"weekday":0,"sessions":29,"main_sessions":13,"tokens":32306620,"events":79},{"date":"2026-04-21","month":4,"weekday":1,"sessions":10,"main_sessions":9,"tokens":21095128,"events":26},{"date":"2026-04-22","month":4,"weekday":2,"sessions":13,"main_sessions":9,"tokens":15558697,"events":33},{"date":"2026-04-23","month":4,"weekday":3,"sessions":40,"main_sessions":19,"tokens":54543923,"events":120},{"date":"2026-04-24","month":4,"weekday":4,"sessions":7,"main_sessions":6,"tokens":9665908,"events":14},{"date":"2026-04-25","month":4,"weekday":5,"sessions":8,"main_sessions":6,"tokens":11836108,"events":21},{"date":"2026-04-26","month":4,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-04-27","month":4,"weekday":0,"sessions":17,"main_sessions":11,"tokens":16797924,"events":32},{"date":"2026-04-28","month":4,"weekday":1,"sessions":19,"main_sessions":9,"tokens":24969047,"events":49},{"date":"2026-04-29","month":4,"weekday":2,"sessions":30,"main_sessions":18,"tokens":43219006,"events":86},{"date":"2026-04-30","month":4,"weekday":3,"sessions":42,"main_sessions":25,"tokens":62352070,"events":112},{"date":"2026-05-01","month":5,"weekday":4,"sessions":29,"main_sessions":18,"tokens":36291636,"events":85},{"date":"2026-05-02","month":5,"weekday":5,"sessions":15,"main_sessions":7,"tokens":17696660,"events":36},{"date":"2026-05-03","month":5,"weekday":6,"sessions":28,"main_sessions":15,"tokens":27130622,"events":64},{"date":"2026-05-04","month":5,"weekday":0,"sessions":30,"main_sessions":16,"tokens":33673610,"events":85},{"date":"2026-05-05","month":5,"weekday":1,"sessions":32,"main_sessions":17,"tokens":39684605,"events":91},{"date":"2026-05-06","month":5,"weekday":2,"sessions":33,"main_sessions":15,"tokens":33083014,"events":99},{"date":"2026-05-07","month":5,"weekday":3,"sessions":20,"main_sessions":13,"tokens":22464590,"events":49},{"date":"2026-05-08","month":5,"weekday":4,"sessions":5,"main_sessions":3,"tokens":8525958,"events":16},{"date":"2026-05-09","month":5,"weekday":5,"sessions":13,"main_sessions":9,"tokens":17193557,"events":34},{"date":"2026-05-10","month":5,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-05-11","month":5,"weekday":0,"sessions":27,"main_sessions":13,"tokens":29285464,"events":65},{"date":"2026-05-12","month":5,"weekday":1,"sessions":0,"main_sessions":0,"tokens":868628,"events":2},{"date":"2026-05-13","month":5,"weekday":2,"sessions":24,"main_sessions":17,"tokens":21130111,"events":53},{"date":"2026-05-14","month":5,"weekday":3,"sessions":1,"main_sessions":1,"tokens":1944130,"events":3},{"date":"2026-05-15","month":5,"weekday":4,"sessions":21,"main_sessions":8,"tokens":16959244,"events":45},{"date":"2026-05-16","month":5,"weekday":5,"sessions":0,"main_sessions":0,"tokens":213206,"events":1},{"date":"2026-05-17","month":5,"weekday":6,"sessions":18,"main_sessions":12,"tokens":19427040,"events":48},{"date":"2026-05-18","month":5,"weekday":0,"sessions":16,"main_sessions":9,"tokens":15307310,"events":36},{"date":"2026-05-19","month":5,"weekday":1,"sessions":59,"main_sessions":26,"tokens":62033716,"events":153},{"date":"2026-05-20","month":5,"weekday":2,"sessions":34,"main_sessions":21,"tokens":27513678,"events":60},{"date":"2026-05-21","month":5,"weekday":3,"sessions":20,"main_sessions":9,"tokens":24649183,"events":71},{"date":"2026-05-22","month":5,"weekday":4,"sessions":32,"main_sessions":21,"tokens":38197119,"events":92},{"date":"2026-05-23","month":5,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-05-24","month":5,"weekday":6,"sessions":6,"main_sessions":3,"tokens":9944910,"events":22},{"date":"2026-05-25","month":5,"weekday":0,"sessions":32,"main_sessions":19,"tokens":40302634,"events":97},{"date":"2026-05-26","month":5,"weekday":1,"sessions":6,"main_sessions":3,"tokens":8830162,"events":20},{"date":"2026-05-27","month":5,"weekday":2,"sessions":18,"main_sessions":10,"tokens":11970589,"events":31},{"date":"2026-05-28","month":5,"weekday":3,"sessions":17,"main_sessions":6,"tokens":10715063,"events":32},{"date":"2026-05-29","month":5,"weekday":4,"sessions":15,"main_sessions":7,"tokens":12004886,"events":34},{"date":"2026-05-30","month":5,"weekday":5,"sessions":23,"main_sessions":9,"tokens":15993587,"events":47},{"date":"2026-05-31","month":5,"weekday":6,"sessions":6,"main_sessions":3,"tokens":7242583,"events":18},{"date":"2026-06-01","month":6,"weekday":0,"sessions":3,"main_sessions":3,"tokens":3744905,"events":8},{"date":"2026-06-02","month":6,"weekday":1,"sessions":24,"main_sessions":14,"tokens":14452678,"events":65},{"date":"2026-06-03","month":6,"weekday":2,"sessions":19,"main_sessions":13,"tokens":17904828,"events":55},{"date":"2026-06-04","month":6,"weekday":3,"sessions":5,"main_sessions":4,"tokens":7518197,"events":22},{"date":"2026-06-05","month":6,"weekday":4,"sessions":24,"main_sessions":18,"tokens":17608113,"events":65},{"date":"2026-06-06","month":6,"weekday":5,"sessions":2,"main_sessions":2,"tokens":833050,"events":4},{"date":"2026-06-07","month":6,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-06-08","month":6,"weekday":0,"sessions":6,"main_sessions":5,"tokens":5485835,"events":15},{"date":"2026-06-09","month":6,"weekday":1,"sessions":6,"main_sessions":5,"tokens":5219996,"events":16},{"date":"2026-06-10","month":6,"weekday":2,"sessions":6,"main_sessions":5,"tokens":3933518,"events":19},{"date":"2026-06-11","month":6,"weekday":3,"sessions":1,"main_sessions":1,"tokens":260770,"events":1},{"date":"2026-06-12","month":6,"weekday":4,"sessions":6,"main_sessions":5,"tokens":4638250,"events":16},{"date":"2026-06-13","month":6,"weekday":5,"sessions":8,"main_sessions":4,"tokens":6230794,"events":23},{"date":"2026-06-14","month":6,"weekday":6,"sessions":8,"main_sessions":4,"tokens":5334145,"events":17},{"date":"2026-06-15","month":6,"weekday":0,"sessions":11,"main_sessions":4,"tokens":9218904,"events":39},{"date":"2026-06-16","month":6,"weekday":1,"sessions":12,"main_sessions":6,"tokens":9431962,"events":36},{"date":"2026-06-17","month":6,"weekday":2,"sessions":13,"main_sessions":8,"tokens":10545690,"events":32},{"date":"2026-06-18","month":6,"weekday":3,"sessions":18,"main_sessions":9,"tokens":9222886,"events":43},{"date":"2026-06-19","month":6,"weekday":4,"sessions":11,"main_sessions":5,"tokens":6612851,"events":27},{"date":"2026-06-20","month":6,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-06-21","month":6,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-06-22","month":6,"weekday":0,"sessions":15,"main_sessions":8,"tokens":11542944,"events":47},{"date":"2026-06-23","month":6,"weekday":1,"sessions":3,"main_sessions":3,"tokens":2069051,"events":5},{"date":"2026-06-24","month":6,"weekday":2,"sessions":11,"main_sessions":7,"tokens":7435860,"events":29},{"date":"2026-06-25","month":6,"weekday":3,"sessions":11,"main_sessions":6,"tokens":6468005,"events":31},{"date":"2026-06-26","month":6,"weekday":4,"sessions":1,"main_sessions":1,"tokens":2030530,"events":4},{"date":"2026-06-27","month":6,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-06-28","month":6,"weekday":6,"sessions":4,"main_sessions":3,"tokens":3058238,"events":8},{"date":"2026-06-29","month":6,"weekday":0,"sessions":4,"main_sessions":4,"tokens":3301521,"events":11},{"date":"2026-06-30","month":6,"weekday":1,"sessions":9,"main_sessions":3,"tokens":3780736,"events":19},{"date":"2026-07-01","month":7,"weekday":2,"sessions":5,"main_sessions":4,"tokens":4022126,"events":18},{"date":"2026-07-02","month":7,"weekday":3,"sessions":18,"main_sessions":11,"tokens":9669996,"events":48},{"date":"2026-07-03","month":7,"weekday":4,"sessions":19,"main_sessions":8,"tokens":7665881,"events":36},{"date":"2026-07-04","month":7,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-07-05","month":7,"weekday":6,"sessions":6,"main_sessions":4,"tokens":4066406,"events":14},{"date":"2026-07-06","month":7,"weekday":0,"sessions":15,"main_sessions":5,"tokens":6478641,"events":32},{"date":"2026-07-07","month":7,"weekday":1,"sessions":3,"main_sessions":3,"tokens":2483541,"events":10},{"date":"2026-07-08","month":7,"weekday":2,"sessions":3,"main_sessions":3,"tokens":3533623,"events":14},{"date":"2026-07-09","month":7,"weekday":3,"sessions":9,"main_sessions":7,"tokens":2452842,"events":16},{"date":"2026-07-10","month":7,"weekday":4,"sessions":11,"main_sessions":4,"tokens":4458638,"events":27},{"date":"2026-07-11","month":7,"weekday":5,"sessions":18,"main_sessions":6,"tokens":9348228,"events":48},{"date":"2026-07-12","month":7,"weekday":6,"sessions":13,"main_sessions":6,"tokens":11594382,"events":37},{"date":"2026-07-13","month":7,"weekday":0,"sessions":7,"main_sessions":5,"tokens":5172077,"events":19},{"date":"2026-07-14","month":7,"weekday":1,"sessions":16,"main_sessions":7,"tokens":8497554,"events":43},{"date":"2026-07-15","month":7,"weekday":2,"sessions":10,"main_sessions":4,"tokens":5215194,"events":23},{"date":"2026-07-16","month":7,"weekday":3,"sessions":6,"main_sessions":4,"tokens":3488123,"events":16},{"date":"2026-07-17","month":7,"weekday":4,"sessions":1,"main_sessions":1,"tokens":3506153,"events":7},{"date":"2026-07-18","month":7,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-07-19","month":7,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-07-20","month":7,"weekday":0,"sessions":19,"main_sessions":8,"tokens":13025464,"events":60},{"date":"2026-07-21","month":7,"weekday":1,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-07-22","month":7,"weekday":2,"sessions":9,"main_sessions":4,"tokens":8123901,"events":34},{"date":"2026-07-23","month":7,"weekday":3,"sessions":5,"main_sessions":1,"tokens":1656137,"events":9},{"date":"2026-07-24","month":7,"weekday":4,"sessions":6,"main_sessions":3,"tokens":3844768,"events":15},{"date":"2026-07-25","month":7,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-07-26","month":7,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-07-27","month":7,"weekday":0,"sessions":2,"main_sessions":2,"tokens":825403,"events":3},{"date":"2026-07-28","month":7,"weekday":1,"sessions":6,"main_sessions":2,"tokens":2359257,"events":13},{"date":"2026-07-29","month":7,"weekday":2,"sessions":5,"main_sessions":1,"tokens":2245613,"events":13},{"date":"2026-07-30","month":7,"weekday":3,"sessions":1,"main_sessions":1,"tokens":1744530,"events":5},{"date":"2026-07-31","month":7,"weekday":4,"sessions":20,"main_sessions":9,"tokens":12480539,"events":54},{"date":"2026-08-01","month":8,"weekday":5,"sessions":0,"main_sessions":0,"tokens":982474,"events":2},{"date":"2026-08-02","month":8,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-03","month":8,"weekday":0,"sessions":24,"main_sessions":10,"tokens":13720650,"events":60},{"date":"2026-08-04","month":8,"weekday":1,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-05","month":8,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-06","month":8,"weekday":3,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-07","month":8,"weekday":4,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-08","month":8,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-09","month":8,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-10","month":8,"weekday":0,"sessions":6,"main_sessions":3,"tokens":4328631,"events":22},{"date":"2026-08-11","month":8,"weekday":1,"sessions":2,"main_sessions":2,"tokens":578601,"events":3},{"date":"2026-08-12","month":8,"weekday":2,"sessions":7,"main_sessions":6,"tokens":3662328,"events":12},{"date":"2026-08-13","month":8,"weekday":3,"sessions":5,"main_sessions":3,"tokens":3426703,"events":15},{"date":"2026-08-14","month":8,"weekday":4,"sessions":3,"main_sessions":2,"tokens":922890,"events":4},{"date":"2026-08-15","month":8,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-16","month":8,"weekday":6,"sessions":1,"main_sessions":1,"tokens":190099,"events":1},{"date":"2026-08-17","month":8,"weekday":0,"sessions":25,"main_sessions":13,"tokens":15976117,"events":73},{"date":"2026-08-18","month":8,"weekday":1,"sessions":10,"main_sessions":5,"tokens":6144943,"events":21},{"date":"2026-08-19","month":8,"weekday":2,"sessions":6,"main_sessions":5,"tokens":3110017,"events":9},{"date":"2026-08-20","month":8,"weekday":3,"sessions":3,"main_sessions":2,"tokens":3145998,"events":11},{"date":"2026-08-21","month":8,"weekday":4,"sessions":17,"main_sessions":12,"tokens":15486946,"events":54},{"date":"2026-08-22","month":8,"weekday":5,"sessions":1,"main_sessions":1,"tokens":406569,"events":2},{"date":"2026-08-23","month":8,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-24","month":8,"weekday":0,"sessions":27,"main_sessions":17,"tokens":16321309,"events":60},{"date":"2026-08-25","month":8,"weekday":1,"sessions":6,"main_sessions":2,"tokens":2298713,"events":8},{"date":"2026-08-26","month":8,"weekday":2,"sessions":9,"main_sessions":7,"tokens":7344525,"events":26},{"date":"2026-08-27","month":8,"weekday":3,"sessions":2,"main_sessions":2,"tokens":4101648,"events":10},{"date":"2026-08-28","month":8,"weekday":4,"sessions":24,"main_sessions":11,"tokens":13899870,"events":57},{"date":"2026-08-29","month":8,"weekday":5,"sessions":3,"main_sessions":3,"tokens":1577891,"events":6},{"date":"2026-08-30","month":8,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-08-31","month":8,"weekday":0,"sessions":3,"main_sessions":3,"tokens":4031960,"events":12},{"date":"2026-09-01","month":9,"weekday":1,"sessions":34,"main_sessions":25,"tokens":31025543,"events":97},{"date":"2026-09-02","month":9,"weekday":2,"sessions":28,"main_sessions":13,"tokens":21667502,"events":85},{"date":"2026-09-03","month":9,"weekday":3,"sessions":10,"main_sessions":7,"tokens":10361937,"events":35},{"date":"2026-09-04","month":9,"weekday":4,"sessions":25,"main_sessions":15,"tokens":20383286,"events":68},{"date":"2026-09-05","month":9,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-09-06","month":9,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-09-07","month":9,"weekday":0,"sessions":28,"main_sessions":14,"tokens":19559807,"events":72},{"date":"2026-09-08","month":9,"weekday":1,"sessions":4,"main_sessions":4,"tokens":2140406,"events":6},{"date":"2026-09-09","month":9,"weekday":2,"sessions":21,"main_sessions":7,"tokens":14106963,"events":57},{"date":"2026-09-10","month":9,"weekday":3,"sessions":9,"main_sessions":5,"tokens":6884518,"events":22},{"date":"2026-09-11","month":9,"weekday":4,"sessions":10,"main_sessions":5,"tokens":10052871,"events":29},{"date":"2026-09-12","month":9,"weekday":5,"sessions":4,"main_sessions":3,"tokens":4479803,"events":10},{"date":"2026-09-13","month":9,"weekday":6,"sessions":15,"main_sessions":4,"tokens":9504293,"events":41},{"date":"2026-09-14","month":9,"weekday":0,"sessions":11,"main_sessions":5,"tokens":11619190,"events":33},{"date":"2026-09-15","month":9,"weekday":1,"sessions":15,"main_sessions":9,"tokens":11075971,"events":35},{"date":"2026-09-16","month":9,"weekday":2,"sessions":14,"main_sessions":7,"tokens":10285785,"events":34},{"date":"2026-09-17","month":9,"weekday":3,"sessions":8,"main_sessions":7,"tokens":6740520,"events":16},{"date":"2026-09-18","month":9,"weekday":4,"sessions":52,"main_sessions":36,"tokens":43080678,"events":127},{"date":"2026-09-19","month":9,"weekday":5,"sessions":6,"main_sessions":4,"tokens":3452300,"events":11},{"date":"2026-09-20","month":9,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-09-21","month":9,"weekday":0,"sessions":10,"main_sessions":4,"tokens":5732866,"events":25},{"date":"2026-09-22","month":9,"weekday":1,"sessions":24,"main_sessions":13,"tokens":20582214,"events":61},{"date":"2026-09-23","month":9,"weekday":2,"sessions":31,"main_sessions":19,"tokens":22732207,"events":73},{"date":"2026-09-24","month":9,"weekday":3,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-09-25","month":9,"weekday":4,"sessions":37,"main_sessions":14,"tokens":33777623,"events":104},{"date":"2026-09-26","month":9,"weekday":5,"sessions":12,"main_sessions":8,"tokens":10545795,"events":39},{"date":"2026-09-27","month":9,"weekday":6,"sessions":8,"main_sessions":8,"tokens":6254893,"events":21},{"date":"2026-09-28","month":9,"weekday":0,"sessions":3,"main_sessions":3,"tokens":1322545,"events":5},{"date":"2026-09-29","month":9,"weekday":1,"sessions":4,"main_sessions":3,"tokens":5202151,"events":13},{"date":"2026-09-30","month":9,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-10-01","month":10,"weekday":3,"sessions":10,"main_sessions":6,"tokens":4746840,"events":16},{"date":"2026-10-02","month":10,"weekday":4,"sessions":19,"main_sessions":11,"tokens":25473025,"events":54},{"date":"2026-10-03","month":10,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-10-04","month":10,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-10-05","month":10,"weekday":0,"sessions":24,"main_sessions":13,"tokens":29968454,"events":69},{"date":"2026-10-06","month":10,"weekday":1,"sessions":18,"main_sessions":10,"tokens":16653028,"events":43},{"date":"2026-10-07","month":10,"weekday":2,"sessions":8,"main_sessions":4,"tokens":8243147,"events":21},{"date":"2026-10-08","month":10,"weekday":3,"sessions":22,"main_sessions":12,"tokens":20026750,"events":59},{"date":"2026-10-09","month":10,"weekday":4,"sessions":9,"main_sessions":5,"tokens":7967813,"events":25},{"date":"2026-10-10","month":10,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-10-11","month":10,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-10-12","month":10,"weekday":0,"sessions":16,"main_sessions":8,"tokens":20205156,"events":47},{"date":"2026-10-13","month":10,"weekday":1,"sessions":11,"main_sessions":7,"tokens":18650914,"events":34},{"date":"2026-10-14","month":10,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-10-15","month":10,"weekday":3,"sessions":5,"main_sessions":4,"tokens":5917598,"events":14},{"date":"2026-10-16","month":10,"weekday":4,"sessions":22,"main_sessions":13,"tokens":25369825,"events":62},{"date":"2026-10-17","month":10,"weekday":5,"sessions":6,"main_sessions":3,"tokens":3700700,"events":13},{"date":"2026-10-18","month":10,"weekday":6,"sessions":10,"main_sessions":7,"tokens":7623710,"events":24},{"date":"2026-10-19","month":10,"weekday":0,"sessions":0,"main_sessions":0,"tokens":604081,"events":2},{"date":"2026-10-20","month":10,"weekday":1,"sessions":14,"main_sessions":10,"tokens":26000452,"events":48},{"date":"2026-10-21","month":10,"weekday":2,"sessions":8,"main_sessions":4,"tokens":8735655,"events":15},{"date":"2026-10-22","month":10,"weekday":3,"sessions":14,"main_sessions":7,"tokens":19579621,"events":41},{"date":"2026-10-23","month":10,"weekday":4,"sessions":12,"main_sessions":9,"tokens":16679715,"events":34},{"date":"2026-10-24","month":10,"weekday":5,"sessions":6,"main_sessions":2,"tokens":8881395,"events":28},{"date":"2026-10-25","month":10,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-10-26","month":10,"weekday":0,"sessions":36,"main_sessions":21,"tokens":36120432,"events":76},{"date":"2026-10-27","month":10,"weekday":1,"sessions":42,"main_sessions":21,"tokens":50899993,"events":120},{"date":"2026-10-28","month":10,"weekday":2,"sessions":29,"main_sessions":17,"tokens":30504177,"events":82},{"date":"2026-10-29","month":10,"weekday":3,"sessions":4,"main_sessions":3,"tokens":5477730,"events":14},{"date":"2026-10-30","month":10,"weekday":4,"sessions":11,"main_sessions":6,"tokens":16158986,"events":42},{"date":"2026-10-31","month":10,"weekday":5,"sessions":0,"main_sessions":0,"tokens":666727,"events":1},{"date":"2026-11-01","month":11,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-11-02","month":11,"weekday":0,"sessions":6,"main_sessions":5,"tokens":12701875,"events":17},{"date":"2026-11-03","month":11,"weekday":1,"sessions":10,"main_sessions":4,"tokens":5381997,"events":17},{"date":"2026-11-04","month":11,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-11-05","month":11,"weekday":3,"sessions":30,"main_sessions":16,"tokens":33160908,"events":81},{"date":"2026-11-06","month":11,"weekday":4,"sessions":11,"main_sessions":4,"tokens":7580680,"events":23},{"date":"2026-11-07","month":11,"weekday":5,"sessions":10,"main_sessions":7,"tokens":9200882,"events":27},{"date":"2026-11-08","month":11,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-11-09","month":11,"weekday":0,"sessions":21,"main_sessions":10,"tokens":14498844,"events":42},{"date":"2026-11-10","month":11,"weekday":1,"sessions":7,"main_sessions":4,"tokens":4238776,"events":14},{"date":"2026-11-11","month":11,"weekday":2,"sessions":39,"main_sessions":21,"tokens":34297561,"events":91},{"date":"2026-11-12","month":11,"weekday":3,"sessions":3,"main_sessions":3,"tokens":6348056,"events":11},{"date":"2026-11-13","month":11,"weekday":4,"sessions":41,"main_sessions":18,"tokens":39139416,"events":109},{"date":"2026-11-14","month":11,"weekday":5,"sessions":7,"main_sessions":4,"tokens":5817613,"events":21},{"date":"2026-11-15","month":11,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-11-16","month":11,"weekday":0,"sessions":7,"main_sessions":2,"tokens":5525451,"events":14},{"date":"2026-11-17","month":11,"weekday":1,"sessions":27,"main_sessions":15,"tokens":20667939,"events":62},{"date":"2026-11-18","month":11,"weekday":2,"sessions":6,"main_sessions":6,"tokens":6981599,"events":19},{"date":"2026-11-19","month":11,"weekday":3,"sessions":8,"main_sessions":3,"tokens":5521319,"events":14},{"date":"2026-11-20","month":11,"weekday":4,"sessions":21,"main_sessions":9,"tokens":18225117,"events":61},{"date":"2026-11-21","month":11,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-11-22","month":11,"weekday":6,"sessions":4,"main_sessions":1,"tokens":3255218,"events":9},{"date":"2026-11-23","month":11,"weekday":0,"sessions":9,"main_sessions":7,"tokens":10083019,"events":26},{"date":"2026-11-24","month":11,"weekday":1,"sessions":9,"main_sessions":5,"tokens":12214450,"events":33},{"date":"2026-11-25","month":11,"weekday":2,"sessions":0,"main_sessions":0,"tokens":944570,"events":1},{"date":"2026-11-26","month":11,"weekday":3,"sessions":22,"main_sessions":16,"tokens":22903667,"events":54},{"date":"2026-11-27","month":11,"weekday":4,"sessions":8,"main_sessions":2,"tokens":5093126,"events":21},{"date":"2026-11-28","month":11,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-11-29","month":11,"weekday":6,"sessions":4,"main_sessions":3,"tokens":4944938,"events":15},{"date":"2026-11-30","month":11,"weekday":0,"sessions":56,"main_sessions":28,"tokens":49293999,"events":135},{"date":"2026-12-01","month":12,"weekday":1,"sessions":2,"main_sessions":2,"tokens":1506738,"events":5},{"date":"2026-12-02","month":12,"weekday":2,"sessions":9,"main_sessions":4,"tokens":5512574,"events":19},{"date":"2026-12-03","month":12,"weekday":3,"sessions":26,"main_sessions":11,"tokens":14755617,"events":67},{"date":"2026-12-04","month":12,"weekday":4,"sessions":14,"main_sessions":8,"tokens":12087201,"events":42},{"date":"2026-12-05","month":12,"weekday":5,"sessions":15,"main_sessions":10,"tokens":12136772,"events":40},{"date":"2026-12-06","month":12,"weekday":6,"sessions":25,"main_sessions":13,"tokens":15959630,"events":67},{"date":"2026-12-07","month":12,"weekday":0,"sessions":11,"main_sessions":6,"tokens":13168322,"events":40},{"date":"2026-12-08","month":12,"weekday":1,"sessions":6,"main_sessions":4,"tokens":6423451,"events":19},{"date":"2026-12-09","month":12,"weekday":2,"sessions":1,"main_sessions":1,"tokens":745451,"events":3},{"date":"2026-12-10","month":12,"weekday":3,"sessions":23,"main_sessions":9,"tokens":12620650,"events":50},{"date":"2026-12-11","month":12,"weekday":4,"sessions":18,"main_sessions":8,"tokens":15617832,"events":61},{"date":"2026-12-12","month":12,"weekday":5,"sessions":3,"main_sessions":3,"tokens":2804084,"events":6},{"date":"2026-12-13","month":12,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-14","month":12,"weekday":0,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-15","month":12,"weekday":1,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-16","month":12,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-17","month":12,"weekday":3,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-18","month":12,"weekday":4,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-19","month":12,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-20","month":12,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-21","month":12,"weekday":0,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-22","month":12,"weekday":1,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-23","month":12,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-24","month":12,"weekday":3,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-25","month":12,"weekday":4,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-26","month":12,"weekday":5,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-27","month":12,"weekday":6,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-28","month":12,"weekday":0,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-29","month":12,"weekday":1,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-30","month":12,"weekday":2,"sessions":0,"main_sessions":0,"tokens":0,"events":0},{"date":"2026-12-31","month":12,"weekday":3,"sessions":0,"main_sessions":0,"tokens":0,"events":0}],"monthly":[{"month":1,"label":"01","sessions":176,"tokens":112060336,"events":454,"active_days":23},{"month":2,"label":"02","sessions":173,"tokens":122243620,"events":469,"active_days":18},{"month":3,"label":"03","sessions":379,"tokens":328101328,"events":973,"active_days":25},{"month":4,"label":"04","sessions":523,"tokens":682665102,"events":1357,"active_days":23},{"month":5,"label":"05","sessions":580,"tokens":610277495,"events":1489,"active_days":29},{"month":6,"label":"06","sessions":241,"tokens":177884257,"events":657,"active_days":26},{"month":7,"label":"07","sessions":233,"tokens":137959017,"events":614,"active_days":25},{"month":8,"label":"08","sessions":184,"tokens":121658882,"events":468,"active_days":21},{"month":9,"label":"09","sessions":423,"tokens":342571667,"events":1119,"active_days":25},{"month":10,"label":"10","sessions":356,"tokens":414855924,"events":984,"active_days":25},{"month":11,"label":"11","sessions":366,"tokens":338021020,"events":917,"active_days":24},{"month":12,"label":"12","sessions":153,"tokens":113338322,"events":419,"active_days":12}],"weekdays":[{"weekday":0,"label":"Mon","sessions":709,"tokens":622558337,"events":1812},{"weekday":1,"label":"Tue","sessions":617,"tokens":611522098,"events":1669},{"weekday":2,"label":"Wed","sessions":664,"tokens":613869478,"events":1727},{"weekday":3,"label":"Thu","sessions":611,"tokens":575071298,"events":1581},{"weekday":4,"label":"Fri","sessions":741,"tokens":673815455,"events":1959},{"weekday":5,"label":"Sat","sessions":240,"tokens":217760019,"events":624},{"weekday":6,"label":"Sun","sessions":205,"tokens":187040285,"events":548}],"hourly":[{"hour":0,"label":"00","sessions":193,"tokens":189469975},{"hour":1,"label":"01","sessions":166,"tokens":160514241},{"hour":2,"label":"02","sessions":65,"tokens":73776620},{"hour":3,"label":"03","sessions":35,"tokens":42023111},{"hour":4,"label":"04","sessions":32,"tokens":38563203},{"hour":5,"label":"05","sessions":18,"tokens":17344605},{"hour":6,"label":"06","sessions":14,"tokens":13361428},{"hour":7,"label":"07","sessions":38,"tokens":25847764},{"hour":8,"label":"08","sessions":104,"tokens":78129872},{"hour":9,"label":"09","sessions":130,"tokens":108994927},{"hour":10,"label":"10","sessions":198,"tokens":193527319},{"hour":11,"label":"11","sessions":228,"tokens":199322283},{"hour":12,"label":"12","sessions":163,"tokens":145668078},{"hour":13,"label":"13","sessions":205,"tokens":184801697},{"hour":14,"label":"14","sessions":260,"tokens":245825282},{"hour":15,"label":"15","sessions":240,"tokens":209423665},{"hour":16,"label":"16","sessions":226,"tokens":221510842},{"hour":17,"label":"17","sessions":233,"tokens":223609302},{"hour":18,"label":"18","sessions":170,"tokens":154477508},{"hour":19,"label":"19","sessions":174,"tokens":152464374},{"hour":20,"label":"20","sessions":217,"tokens":196740627},{"hour":21,"label":"21","sessions":246,"tokens":211931932},{"hour":22,"label":"22","sessions":236,"tokens":224722883},{"hour":23,"label":"23","sessions":196,"tokens":189585432}],"harnesses":[{"harness":"codex","label":"Codex","sessions":1463,"main_sessions":630,"subagent_sessions":833,"tokens":1171132094,"events":3713,"tokens_input":1141328576,"tokens_cached":1009923832,"tokens_output":29803518,"tokens_reasoning":10439866},{"harness":"claude_code","label":"Claude Code","sessions":1242,"main_sessions":729,"subagent_sessions":513,"tokens":1213160660,"events":3334,"tokens_input":1183283516,"tokens_cached":1015164962,"tokens_output":29877144,"tokens_reasoning":10520987},{"harness":"opencode","label":"OpenCode","sessions":593,"main_sessions":355,"subagent_sessions":238,"tokens":570574452,"events":1573,"tokens_input":556040397,"tokens_cached":490957598,"tokens_output":14534055,"tokens_reasoning":5084759},{"harness":"gemini_cli","label":"Gemini CLI","sessions":325,"main_sessions":240,"subagent_sessions":85,"tokens":365337324,"events":900,"tokens_input":352969800,"tokens_cached":312034164,"tokens_output":9186650,"tokens_reasoning":3180874},{"harness":"cursor","label":"Cursor","sessions":164,"main_sessions":134,"subagent_sessions":30,"tokens":181432440,"events":400,"tokens_input":176836587,"tokens_cached":156573359,"tokens_output":4595853,"tokens_reasoning":1592862}],"models":[{"model":"claude-opus-4-5","tokens":774156095,"events":2107,"sessions":778},{"model":"gpt-5-codex","tokens":660319589,"events":2081,"sessions":824},{"model":"claude-sonnet-4-5","tokens":326356156,"events":914,"sessions":344},{"model":"gpt-5","tokens":285221901,"events":955,"sessions":371},{"model":"gemini-2.5-pro","tokens":250595835,"events":629,"sessions":228},{"model":"qwen3-coder","tokens":238842123,"events":656,"sessions":243},{"model":"gpt-4.1","tokens":225590604,"events":677,"sessions":268},{"model":"grok-3","tokens":181432440,"events":400,"sessions":164},{"model":"deepseek-v3","tokens":166711969,"events":447,"sessions":171},{"model":"glm-4.7","tokens":165020360,"events":470,"sessions":179},{"model":"gemini-2.5-flash","tokens":114741489,"events":271,"sessions":97},{"model":"claude-haiku-4-5","tokens":112648409,"events":313,"sessions":120}],"models_meta":{"distinct_count":12,"tail_tokens":0},"skills":[{"name":"verification-before-completion","count":320,"sessions":274},{"name":"test-driven-development","count":238,"sessions":211},{"name":"systematic-debugging","count":195,"sessions":179},{"name":"writing-plans","count":145,"sessions":133},{"name":"code-review","count":110,"sessions":105},{"name":"executing-plans","count":87,"sessions":84},{"name":"brainstorming","count":62,"sessions":62},{"name":"frontend-design","count":24,"sessions":24}],"skills_meta":{"total_invocations":1181,"unique":8},"projects":[{"rank":1,"label":"PROJECT-01","redacted":true,"blur_width":132,"sessions":1054,"tokens":946326715,"events":2725,"active_days":212,"harness_count":5,"model_count":12},{"rank":2,"label":"PROJECT-02","redacted":true,"blur_width":132,"sessions":640,"tokens":594355605,"events":1736,"active_days":184,"harness_count":5,"model_count":12},{"rank":3,"label":"PROJECT-03","redacted":true,"blur_width":132,"sessions":443,"tokens":398560036,"events":1146,"active_days":143,"harness_count":5,"model_count":12},{"rank":4,"label":"PROJECT-04","redacted":true,"blur_width":132,"sessions":313,"tokens":286719872,"events":810,"active_days":112,"harness_count":5,"model_count":12},{"rank":5,"label":"PROJECT-05","redacted":true,"blur_width":132,"sessions":238,"tokens":213164433,"events":628,"active_days":100,"harness_count":5,"model_count":12},{"rank":6,"label":"PROJECT-06","redacted":true,"blur_width":132,"sessions":223,"tokens":241344878,"events":638,"active_days":102,"harness_count":5,"model_count":12},{"rank":7,"label":"PROJECT-07","redacted":true,"blur_width":132,"sessions":183,"tokens":149019534,"events":470,"active_days":72,"harness_count":5,"model_count":12},{"rank":8,"label":"PROJECT-08","redacted":true,"blur_width":132,"sessions":167,"tokens":178071232,"events":444,"active_days":85,"harness_count":5,"model_count":12},{"rank":9,"label":"PROJECT-09","redacted":true,"blur_width":132,"sessions":141,"tokens":134224542,"events":358,"active_days":73,"harness_count":5,"model_count":12},{"rank":10,"label":"PROJECT-10","redacted":true,"blur_width":132,"sessions":140,"tokens":130050635,"events":371,"active_days":60,"harness_count":5,"model_count":11}],"speed_modes":{"fast":85,"ultrafast":120,"priority":422},"speed_modes_sessions":{"fast":35,"ultrafast":51,"priority":163},"records":{"peak_session_tokens":7970279,"longest_session_sec":35880},"coverage":{"observed_harnesses":5,"files_parsed":3787,"parse_errors":0}}</script>
+
+<header class="head mono"><span class="l" id="hd-l"></span><span class="rt" id="hd-r"></span></header>
+
+<section class="hero">
+  <div class="hl">
+    <div class="k" id="h-k"></div>
+    <div class="big" id="big"><span id="big-n"></span><span class="u" id="big-u"></span></div>
+    <div class="sub"><span class="tk" id="h-b"></span><span class="raw" id="h-raw"></span></div>
+    <p class="src" id="h-src"></p>
+  </div>
+  <aside class="prof">
+    <div><div class="ava" id="ava" aria-hidden="true"></div><div class="nm" id="p-nm"></div><div class="hd" id="p-hd"></div><div class="tg" id="p-tg"></div></div>
+    <p id="p-txt"></p>
+  </aside>
+</section>
+
+<section class="pill" id="pill"></section>
+
+<section class="sec">
+  <div class="sec-h"><h2 id="act-h"></h2><div class="legend" id="legend"></div></div>
+  <svg id="mx" width="1440" height="268"></svg>
+  <svg id="rhythm" width="1440" height="46"></svg>
+</section>
+
+<section class="sec" style="margin-top:18px">
+  <div class="sec-h"><h2 id="tk-h"></h2><div class="legend" id="tk-leg"></div></div>
+  <svg id="tk" width="1440" height="120"></svg>
+</section>
+
+<section class="grid">
+  <div class="cell" id="c-har"><h3><b id="har-h"></b><span id="har-leg"></span></h3><div id="har-rows"></div><div class="anchor"><div class="stk" id="kinds"></div><div class="kv" id="kinds-kv"></div></div></div>
+  <div class="cell" id="c-mod"><h3><b id="mod-h"></b><span id="mod-meta"></span></h3><div id="mod-rows"></div><div class="anchor"><div class="stk" id="fams"></div><div class="kv" id="fams-kv"></div></div></div>
+  <div class="cell" id="c-prod"><h3><b id="prod-h"></b><span id="prod-meta"></span></h3><div id="prod-rows"></div><div class="anchor" id="prod-anchor"></div></div>
+  <div class="cell" id="c-sk"><h3><b id="sk-h"></b><span id="sk-meta"></span></h3><div id="sk-rows"></div><div class="anchor"><div class="tiers-h" id="tiers-h"></div><div class="tiers" id="tiers"></div></div></div>
+</section>
+
+<footer class="colo"><span id="colo"></span><span class="mono">GENERATED BY AIYEAR</span></footer>
+
+<script>
+/* aiyear render kernel — shared by web.html and poster.html (inlined by builder.py).
+   DOM-safe only: elements are built with h()/s() and text is assigned via textContent. */
+var AIYEAR = (function () {
+  "use strict";
+
+  /* ------------------------------------------------------------------ DOM builders */
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function setAttrs(node, attrs, isSvg) {
+    if (!attrs) return node;
+    Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === "class") {
+        if (isSvg) node.setAttribute("class", String(v));
+        else node.className = String(v);
+      } else if (k === "text") {
+        node.textContent = String(v);
+      } else if (k === "style" && typeof v === "object") {
+        Object.keys(v).forEach(function (p) {
+          if (v[p] !== null && v[p] !== undefined) node.style.setProperty(p, String(v[p]));
+        });
+      } else if (k === "dataset" && typeof v === "object") {
+        Object.keys(v).forEach(function (dk) { node.dataset[dk] = String(v[dk]); });
+      } else if (k.slice(0, 2) === "on" && typeof v === "function") {
+        node.addEventListener(k.slice(2), v);
+      } else {
+        node.setAttribute(k, v === true ? "" : String(v));
+      }
+    });
+    return node;
+  }
+
+  function append(node, kids) {
+    kids.forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      if (Array.isArray(c)) { append(node, c); return; }
+      if (typeof c === "object" && c.nodeType) { node.appendChild(c); return; }
+      node.appendChild(document.createTextNode(String(c)));
+    });
+    return node;
+  }
+
+  /** HTML element builder: h("div", {class:"x"}, "text", childNode, [more]) */
+  function h(tag, attrs) {
+    var node = document.createElement(tag);
+    setAttrs(node, attrs, false);
+    return append(node, Array.prototype.slice.call(arguments, 2));
+  }
+
+  /** SVG element builder: s("circle", {cx:1, cy:2, r:3}) */
+  function s(tag, attrs) {
+    var node = document.createElementNS(SVG_NS, tag);
+    setAttrs(node, attrs, true);
+    return append(node, Array.prototype.slice.call(arguments, 2));
+  }
+
+  /** Replace a container's children (DOM-safe). */
+  function fill(node) {
+    node.replaceChildren();
+    return append(node, Array.prototype.slice.call(arguments, 1));
+  }
+
+  /* ------------------------------------------------------------------ i18n */
+  var I18N = {
+    ko: {
+      locale: "ko-KR",
+      brand: "AI 연말결산",
+      annual: "AI 연간 결산",
+      as_of: "기준일",
+      nav_activity: "01 활동", nav_tokens: "02 토큰", nav_harness: "03 하네스·모델", nav_craft: "04 프로덕션·스킬", nav_colophon: "05 판권",
+      theme_paper: "Paper", theme_ink: "Ink", theme_system: "System",
+      hero_kicker: "{y} 누적 토큰 · Total tokens",
+      tokens_word: "TOKENS",
+      mode_measured_only: "로컬 세션 기록 {n}건에서 직접 측정한 토큰입니다",
+      mode_disjoint_combined: "공식 대시보드 표시값 {o}과 겹치지 않는 로컬 실측 {l}을 합산한 근삿값입니다",
+      mode_juxtaposed: "로컬 실측 기준이며, 공식 대시보드 값 {o}은 집계 범위가 겹쳐 따로 표기합니다",
+      hero_io: "캐시 적중 {c} · 입력 {i} · 출력 {o}",
+      raw_tokens: "{n} 토큰",
+      prof_line1: "{e}일 중 {a}일 활동했고,",
+      prof_line2: "하네스 {h}종에서 세션 {n}건(주연 {m} · 서브 {s})을 열어",
+      prof_line3: "프로덕션 {p}개를 굴렸습니다.",
+      k_sessions: "연간 세션", k_active: "활동일", k_streak: "최장 연속", k_cache: "캐시 적중", k_peak: "단일 최대", k_prod: "프로덕션",
+      k_longest: "최장 작업",
+      u_day: "일", u_count: "개", u_case: "건", u_times: "회", u_kind: "종", u_session: "세션",
+      act_title: "{d}-Day Activity", act_sub: "{e}일 경과 · 활동 {a}일",
+      legend_low: "적음", legend_high: "많음",
+      wd_short: ["월", "화", "수", "목", "금", "토", "일"],
+      peak_month: "{m}월 {n} 세션 — 월간 최다", peak_day: "최다일 {d} · {n} 세션",
+      peak_month_tok: "{m}월 {n} — 월간 최다", peak_day_tok: "최다일 {d} · {n}",
+      month_label: "{m}월",
+      hourly_title: "시간대별 세션 · {tz}", hourly_peak: "{h}시 최다 {n}건",
+      tok_title: "Token Composition", tok_sub: "{t} = 100%",
+      tok_magnify: "{l} {t} · {p} ↓ 확대",
+      tok_tail: "나머지 {k}개 구간",
+      tok_info: "→ {n}세션 · 캐시 적중 {c} · 입력 {i} · 출력 {o}",
+      tok_scope_all: "전체", tok_scope_tail: "확대 구간 {t} = 100%",
+      src_hero: "토큰 출처", src_harness: "하네스별 실측", src_io: "입출력 구성",
+      io_fresh: "신규 입력", io_cached: "캐시 읽기", io_output: "출력", io_other: "출력 외 추론",
+      seg_measured: "로컬 실측", seg_official: "공식 대시보드",
+      har_title: "Harnesses & Agent Ratio", leg_total: "전체", leg_main: "주연",
+      main_word: "주연", sub_word: "서브에이전트",
+      sub_share: "서브 비중 {p} · 주연당 {r}건",
+      mod_title: "Top Models & Families", mod_meta: "{n}종 · 토큰",
+      fam_other: "기타",
+      prod_title: "Top Productions", prod_meta: "{n}개 · 세션 · 비식별", prod_meta_priv: "{n}개 · 세션",
+      sk_title: "Top Skills & Speed Tiers", sk_meta: "{n}회 호출",
+      tiers_unit: "세션 기준 · 아래는 이벤트 수",
+      tier_ev: "이벤트 {n}",
+      colo: "집계 {p} ({tz}) · 토큰 = 로컬 세션 기록 실측(공식 값은 겹침 검증 후에만 합산) · 일·월·요일·시간 단일 시간대 파생 · 프로젝트명 비식별",
+      colo_priv: "집계 {p} ({tz}) · 개인판 — 실제 프로젝트명 포함 · 공개 금지",
+      none: "기록 없음",
+      /* web */
+      sec_activity: "Activity Matrix", sec_tokens: "Token Architecture", sec_harness: "Harnesses, Models & Velocity", sec_craft: "Productions & Craft", sec_colophon: "Colophon & Export",
+      act_h: "{d}일, {n}개의 세션",
+      act_dek: "점 하나가 하루입니다. 세션이 기록된 날은 {a}일, 가장 뜨거웠던 달은 {mn}({mv}), 가장 바빴던 날은 {pd}({pn})입니다.",
+      view_daily: "일별", view_weekly: "주간", view_cum: "누적",
+      legend_range: "하루 {lo}건 미만 → {hi}건 이상",
+      legend_rank: "활동일 {n}일 · 순위 구간",
+      week_caption: "연초부터 7일씩 · {w}주 · 주간 최다 {n}세션",
+      cum_caption: "누적 세션 · {n}건",
+      month_hint: "월을 선택하면 해당 월의 일별 활동만 강조합니다.",
+      month_stat: "{mn} · {n}세션 · 전체의 {p} · 활동 {a}일 · 토큰 {t}",
+      show_all: "전체 보기 ×",
+      tip_sessions: "세션", tip_main: "주연 세션", tip_tokens: "토큰", tip_events: "이벤트", tip_future: "기준일 이후",
+      tip_cum: "누적 세션", tip_today: "당일", tip_progress: "진행률", tip_active: "활동일", tip_share: "비중",
+      hr_k: "Hour · {tz}", hr_h: "{h}시가 가장 붐볐다", hr_note: "{h}시 {n}세션. 새벽 00–05시 세션 비중 {p}.",
+      wd_k: "Weekday · {tz}", wd_h: "{w}요일에 가장 많이 시작했다", wd_note: "{w}요일 {n}세션 · 전체의 {p}",
+      wd_long: ["월", "화", "수", "목", "금", "토", "일"],
+      act_note: "점 색은 활동일의 {metric} 분위수(25·50·75·90%: {th})로 5단계를 나눴습니다. 활동일이 5일 미만이거나 값이 5종 미만이면 순위로 나눕니다. 빈 원은 활동 없는 날, 점선 원은 기준일({asof}) 이후입니다. 모든 일·월·요일·시간 통계는 {tz} 단일 시간대에서 파생했습니다.",
+      metric_sessions: "세션 수", metric_tokens: "토큰",
+      tk_h: "{t} 토큰의 해부",
+      tk_dek_mag: "가장 큰 구간 {l}이 {p}를 차지합니다. 아래 리본은 나머지 {r}를 100%로 펼쳐 하네스별 구성을 보여 줍니다.",
+      tk_dek: "구간에 마우스를 올리거나 표에서 하네스를 고르면 입력·캐시·출력·추론 구성이 바뀝니다.",
+      rib_hint: "구간 또는 표에서 선택 · 클릭으로 고정",
+      th_name: "하네스", th_tokens: "토큰", th_share: "비중", th_cache: "캐시", total: "합계",
+      all_label: "전체",
+      st_cache: "캐시 적중률", st_input: "입력", st_output: "출력", st_reason: "추론",
+      st_cache_n: "{n} 캐시 읽기", st_tok_n: "{n} 토큰",
+      hn_h: "하네스 {h}종, 모델 {m}종",
+      hn_dek: "세션 {n}건 중 주연 {m}건, 서브에이전트 {s}건. 기준을 바꾸면 하네스 순위가 어떻게 달라지는지 확인하세요.",
+      hl_all: "전체 세션", hl_main: "주연 세션", hl_tok: "토큰",
+      hl_h: "하네스 {n}종 · {t}",
+      kinds_h: "주연 vs 서브에이전트",
+      insight: "주연 세션당 서브에이전트 세션 {r}건",
+      md_h: "사용 모델 Top {n}",
+      fam_h: "모델 계열",
+      speed_h: "속도 모드 · Tiers",
+      tier_priority: "Priority", tier_ultrafast: "Ultrafast", tier_fast: "Fast",
+      tier_note: "세션 {s}건 · 이벤트 {e}회",
+      cr_h: "{p}개의 프로덕션, {k}번의 스킬",
+      cr_dek: "세션 상위 {n}개 프로젝트(공개판은 비식별)와 호출 상위 스킬입니다. 프로젝트를 열면 각 지표의 최댓값 대비 막대가 표시됩니다.",
+      prod_k: "Productions", prod_sub: "정규화한 프로젝트 수. 공개판은 이름 길이까지 숨기도록 132px 고정 폭으로 가립니다.",
+      sk_k: "Skill invocations", sk_sub: "고유 스킬 {u}종. 상위 {n}종이 전체 호출의 {p}를 차지합니다.", sk_sub_all: "고유 스킬 {u}종의 호출 전체입니다. 정렬을 바꿔 등장 세션 기준 순위와 비교해 보세요.",
+      sort_sessions: "세션 순", sort_tokens: "토큰 순", sort_events: "이벤트 순",
+      sort_calls: "호출 수", sort_ssess: "등장 세션",
+      m_sessions: "세션", m_tokens: "토큰", m_events: "이벤트", m_days: "활동일", m_harness: "하네스", m_models: "모델",
+      redacted: "비식별",
+      co_h: "데이터 방법론과 포스터",
+      method1: "집계 기간 — {p} ({tz}). 기준일 {asof}, 경과 {e}일 중 활동 {a}일, 최장 연속 {s}일.",
+      method2: "토큰 — 로컬 세션 기록에서 이벤트 단위로 측정한 {t}({n}토큰). 공식 대시보드 값은 집계 범위가 겹치지 않음이 검증될 때만 합산합니다.",
+      method3: "세션·하네스 — 하네스 {h}종에서 세션 {n}건(주연 {m} · 서브 {s}). 포크·재개로 중복된 이벤트는 가장 이른 세션에만 귀속했습니다.",
+      method4: "공개 검증 — 양성 토큰 검증·비간섭 검사·카나리아/경로/주소 스캔을 모두 통과한 결과만 공개판으로 승격했습니다. 외부 네트워크 요청 0건.",
+      poster_cap: "poster.png · 1600×2000 · 4:5",
+      poster_dl: "포스터 PNG 저장 ↓",
+      poster_none: "PNG를 생성할 브라우저가 없어 포스터 미리보기를 건너뛰었습니다.",
+      lang_btn: "EN",
+      private_bar: "개인판 — 실제 프로젝트명 포함 — 공개 금지",
+      cover_split1: "캐시 적중률 — 입력 {i} · 출력 {o}",
+      cover_split2: "프로덕션 — 정규화한 프로젝트 수",
+      cover_split3: "스킬 호출 — 고유 스킬 {u}종",
+      tok_scale_l: "전체 {t}", tok_scale_r: "확대 구간 {t} · 전체의 {p}",
+      ann_month: "월간 최다", ann_day: "최다일", hour_fmt: "{h}시",
+      a_sections: "섹션", a_lang: "Switch to English", a_lang_code: "en", a_theme: "테마", a_key: "핵심 지표", a_view: "보기 전환",
+      a_month: "월별 활동 선택", a_basis: "순위 기준"
+    },
+    en: {
+      locale: "en-US",
+      brand: "AI Year in Review",
+      annual: "AI Annual Report",
+      as_of: "As of",
+      nav_activity: "01 Activity", nav_tokens: "02 Tokens", nav_harness: "03 Harnesses", nav_craft: "04 Craft", nav_colophon: "05 Colophon",
+      theme_paper: "Paper", theme_ink: "Ink", theme_system: "System",
+      hero_kicker: "{y} total tokens",
+      tokens_word: "TOKENS",
+      mode_measured_only: "Measured directly from {n} local session logs",
+      mode_disjoint_combined: "Official dashboard {o} plus non-overlapping local measurement {l} (approximate)",
+      mode_juxtaposed: "Local measurement; the official dashboard figure {o} overlaps and is shown separately",
+      hero_io: "Cache hit {c} · input {i} · output {o}",
+      raw_tokens: "{n} tokens",
+      prof_line1: "Active on {a} of {e} days,",
+      prof_line2: "{n} sessions across {h} harnesses ({m} main · {s} sub),",
+      prof_line3: "shipping {p} productions.",
+      k_sessions: "Sessions", k_active: "Active days", k_streak: "Longest streak", k_cache: "Cache hit", k_peak: "Peak session", k_prod: "Productions",
+      k_longest: "Longest run",
+      u_day: "d", u_count: "", u_case: "", u_times: "", u_kind: "", u_session: "sessions",
+      act_title: "{d}-Day Activity", act_sub: "{e} days elapsed · {a} active",
+      legend_low: "Less", legend_high: "More",
+      wd_short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+      peak_month: "{mn} · {n} sessions — busiest month", peak_day: "Peak day {d} · {n} sessions",
+      peak_month_tok: "{mn} · {n} — busiest month", peak_day_tok: "Peak day {d} · {n}",
+      month_label: "{mn}",
+      hourly_title: "Sessions by hour · {tz}", hourly_peak: "Peak {h}h · {n}",
+      tok_title: "Token Composition", tok_sub: "{t} = 100%",
+      tok_magnify: "{l} {t} · {p} ↓ zoom",
+      tok_tail: "{k} remaining segments",
+      tok_info: "→ {n} sessions · cache hit {c} · input {i} · output {o}",
+      tok_scope_all: "All", tok_scope_tail: "Zoomed range {t} = 100%",
+      src_hero: "Token sources", src_harness: "Measured by harness", src_io: "I/O composition",
+      io_fresh: "Fresh input", io_cached: "Cache read", io_output: "Output", io_other: "Extra reasoning",
+      seg_measured: "Local measured", seg_official: "Official dashboard",
+      har_title: "Harnesses & Agent Ratio", leg_total: "All", leg_main: "Main",
+      main_word: "Main", sub_word: "Sub-agent",
+      sub_share: "Sub share {p} · {r} per main",
+      mod_title: "Top Models & Families", mod_meta: "{n} models · tokens",
+      fam_other: "Other",
+      prod_title: "Top Productions", prod_meta: "{n} total · sessions · redacted", prod_meta_priv: "{n} total · sessions",
+      sk_title: "Top Skills & Speed Tiers", sk_meta: "{n} calls",
+      tiers_unit: "sessions · events below",
+      tier_ev: "{n} events",
+      colo: "Period {p} ({tz}) · tokens measured from local session logs (official figures summed only when provably disjoint) · single-timezone derivation · projects redacted",
+      colo_priv: "Period {p} ({tz}) · private edition — real project names — do not publish",
+      none: "No records",
+      sec_activity: "Activity Matrix", sec_tokens: "Token Architecture", sec_harness: "Harnesses, Models & Velocity", sec_craft: "Productions & Craft", sec_colophon: "Colophon & Export",
+      act_h: "{d} days, {n} sessions",
+      act_dek: "Each dot is a day. {a} days carry sessions; the busiest month was {mn} ({mv}) and the busiest day {pd} ({pn}).",
+      view_daily: "Daily", view_weekly: "Weekly", view_cum: "Cumulative",
+      legend_range: "under {lo}/day → {hi}+",
+      legend_rank: "{n} active days · rank bins",
+      week_caption: "7-day blocks from Jan 1 · {w} weeks · peak {n} sessions",
+      cum_caption: "Cumulative sessions · {n}",
+      month_hint: "Pick a month to highlight its days.",
+      month_stat: "{mn} · {n} sessions · {p} of total · {a} active days · {t} tokens",
+      show_all: "Show all ×",
+      tip_sessions: "Sessions", tip_main: "Main sessions", tip_tokens: "Tokens", tip_events: "Events", tip_future: "After as-of date",
+      tip_cum: "Cumulative", tip_today: "That day", tip_progress: "Progress", tip_active: "Active days", tip_share: "Share",
+      hr_k: "Hour · {tz}", hr_h: "{h}h was the busiest hour", hr_note: "{n} sessions at {h}h. Night share (00–05h) {p}.",
+      wd_k: "Weekday · {tz}", wd_h: "{w} started the most sessions", wd_note: "{w} · {n} sessions · {p} of total",
+      wd_long: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+      act_note: "Dot colour bins active days by {metric} quantiles (25·50·75·90%: {th}); with fewer than 5 active days or 5 distinct values, bins fall back to rank. Hollow rings are idle days, dashed rings fall after the as-of date ({asof}). Every daily, monthly, weekday and hourly series derives from a single timezone ({tz}).",
+      metric_sessions: "session", metric_tokens: "token",
+      tk_h: "Anatomy of {t} tokens",
+      tk_dek_mag: "{l} alone holds {p}. The lower ribbon rescales the remaining {r} to 100%.",
+      tk_dek: "Hover a segment or pick a harness in the table to see its input, cache, output and reasoning mix.",
+      rib_hint: "Select a segment or row · click to pin",
+      th_name: "Harness", th_tokens: "Tokens", th_share: "Share", th_cache: "Cache", total: "Total",
+      all_label: "All",
+      st_cache: "Cache hit", st_input: "Input", st_output: "Output", st_reason: "Reasoning",
+      st_cache_n: "{n} cache reads", st_tok_n: "{n} tokens",
+      hn_h: "{h} harnesses, {m} models",
+      hn_dek: "{n} sessions: {m} main, {s} sub-agent. Switch the basis to watch the harness ranking reshuffle.",
+      hl_all: "All sessions", hl_main: "Main sessions", hl_tok: "Tokens",
+      hl_h: "{n} harnesses · {t}",
+      kinds_h: "Main vs sub-agent",
+      insight: "{r} sub-agent sessions per main session",
+      md_h: "Top {n} models",
+      fam_h: "Model families",
+      speed_h: "Speed modes · Tiers",
+      tier_priority: "Priority", tier_ultrafast: "Ultrafast", tier_fast: "Fast",
+      tier_note: "{s} sessions · {e} events",
+      cr_h: "{p} productions, {k} skill calls",
+      cr_dek: "Top projects by sessions (redacted in the public edition) and top skills. Open a project to compare each metric against the leader.",
+      prod_k: "Productions", prod_sub: "Normalised project count. Public names are masked by a fixed 132px bar so even name length stays hidden.",
+      sk_k: "Skill invocations", sk_sub: "{u} unique skills. The top {n} account for {p} of calls.", sk_sub_all: "All calls across {u} unique skills. Switch the sort to compare by sessions.",
+      sort_sessions: "Sessions", sort_tokens: "Tokens", sort_events: "Events",
+      sort_calls: "Calls", sort_ssess: "Sessions",
+      m_sessions: "Sessions", m_tokens: "Tokens", m_events: "Events", m_days: "Active days", m_harness: "Harnesses", m_models: "Models",
+      redacted: "redacted",
+      co_h: "Methodology & poster",
+      method1: "Period — {p} ({tz}). As of {asof}: {a} active of {e} elapsed days, longest streak {s} days.",
+      method2: "Tokens — {t} ({n} tokens) measured per event from local session logs. Official dashboard figures are summed only when their coverage is provably disjoint.",
+      method3: "Sessions & harnesses — {n} sessions across {h} harnesses ({m} main · {s} sub). Events duplicated by forks or resumes stay with the earliest session.",
+      method4: "Public gate — only output passing positive token verification, non-interference and canary/path/address scans is promoted. Zero external requests.",
+      poster_cap: "poster.png · 1600×2000 · 4:5",
+      poster_dl: "Save poster PNG ↓",
+      poster_none: "No browser was available to render the PNG poster.",
+      lang_btn: "한",
+      private_bar: "PRIVATE EDITION — REAL PROJECT NAMES — DO NOT PUBLISH",
+      cover_split1: "Cache hit rate — input {i} · output {o}",
+      cover_split2: "Productions — normalised project count",
+      cover_split3: "Skill calls — {u} unique skills",
+      tok_scale_l: "Total {t}", tok_scale_r: "Zoomed range {t} · {p} of total",
+      ann_month: "busiest month", ann_day: "peak day", hour_fmt: "{h}h",
+      a_sections: "Sections", a_lang: "한국어로 보기", a_lang_code: "ko", a_theme: "Theme", a_key: "Key figures", a_view: "View",
+      a_month: "Pick a month", a_basis: "Ranking basis"
+    }
+  };
+  var MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  var lang = "ko";
+  function setLang(l) { lang = I18N[l] ? l : "ko"; return lang; }
+  function getLang() { return lang; }
+
+  /** Translate key with {placeholder} substitution. Arrays are returned as-is. */
+  function t(key, vars) {
+    var dict = I18N[lang] || I18N.ko;
+    var raw = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : I18N.ko[key];
+    if (raw === undefined) return key;
+    if (Array.isArray(raw)) return raw;
+    if (!vars) return raw;
+    return String(raw).replace(/\{(\w+)\}/g, function (m, k) {
+      return Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m;
+    });
+  }
+
+  /* ------------------------------------------------------------------ number formats */
+  function loc() { return (I18N[lang] || I18N.ko).locale; }
+  function num(n) { return Number(n || 0).toLocaleString(loc()); }
+  function fx(n, d) { return Number(n || 0).toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  function pct(a, b, d) {
+    if (d === undefined) d = 1;
+    if (!b) return fx(0, d) + "%";
+    var v = (a / b) * 100, step = Math.pow(10, -d);
+    /* a positive share never rounds down to a misleading "0%" */
+    if (v > 0 && v < step / 2) return "<" + fx(step, d) + "%";
+    return fx(v, d) + "%";
+  }
+  function pad2(n) { return String(n).padStart(2, "0"); }
+
+  /** Split a token count into a display value and unit: ko 억/만, en B/M/K. */
+  function tokParts(n, forceUnit) {
+    n = Number(n || 0);
+    var a = Math.abs(n);
+    if (lang === "ko") {
+      var u = forceUnit || (a >= 1e8 ? "억" : a >= 1e4 ? "만" : "");
+      if (u === "억") { var e = n / 1e8; return { v: fx(e, e < 1 ? 2 : 1), u: "억" }; }
+      if (u === "만") { var m = n / 1e4; return { v: fx(m, m < 100 ? 1 : 0), u: "만" }; }
+      return { v: num(n), u: "" };
+    }
+    var ue = forceUnit || (a >= 1e9 ? "B" : a >= 1e6 ? "M" : a >= 1e3 ? "K" : "");
+    var div = { B: 1e9, M: 1e6, K: 1e3 }[ue];
+    if (div) { var x = n / div; return { v: fx(x, x < 10 ? 2 : 1), u: ue }; }
+    return { v: num(n), u: "" };
+  }
+  function tok(n, forceUnit) { var p = tokParts(n, forceUnit); return p.v + p.u; }
+  /** Unit that keeps a column of token values comparable (decided by the column maximum). */
+  function tokUnit(max) {
+    var a = Math.abs(Number(max || 0));
+    if (lang === "ko") return a >= 1e8 ? "억" : a >= 1e4 ? "만" : "";
+    return a >= 1e9 ? "B" : a >= 1e6 ? "M" : a >= 1e3 ? "K" : "";
+  }
+  /** A token value inside a unified-unit column. Values under a tenth of the column unit would print as
+      "0.03억"/"0.00B", so they fall back to their own natural unit and are flagged `minor` for lighter styling. */
+  function tokCol(n, unit) {
+    n = Number(n || 0);
+    var div = { "억": 1e8, "만": 1e4, B: 1e9, M: 1e6, K: 1e3 }[unit];
+    if (!div || n === 0 || Math.abs(n) / div >= 0.1) return { text: tok(n, unit || undefined), minor: false };
+    return { text: tok(n), minor: true };
+  }
+  /** The alternate-system token string used under the hero (ko → B, en → 억 omitted). */
+  function tokAlt(n) {
+    var saved = lang;
+    lang = "en";
+    var p = tokParts(n);
+    lang = saved;
+    return "~" + p.v + p.u;
+  }
+
+  function duration(sec) {
+    sec = Math.max(0, Math.round(Number(sec || 0)));
+    var d = Math.floor(sec / 86400), hh = Math.floor((sec % 86400) / 3600), mm = Math.floor((sec % 3600) / 60);
+    if (lang === "ko") {
+      if (d) return d + "일 " + hh + "시간";
+      if (hh) return hh + "시간 " + mm + "분";
+      return mm + "분";
+    }
+    if (d) return d + "d " + hh + "h";
+    if (hh) return hh + "h " + mm + "m";
+    return mm + "m";
+  }
+
+  function dotDate(iso) { return String(iso || "").replace(/-/g, "."); }
+  function monthName(m0) { return lang === "ko" ? (m0 + 1) + "월" : MONTHS_EN[m0]; }
+
+  function tzShort(tz) {
+    var map = { "Asia/Seoul": "KST", "Asia/Tokyo": "JST", "UTC": "UTC", "Etc/UTC": "UTC" };
+    return map[tz] || String(tz || "UTC");
+  }
+
+  /* ------------------------------------------------------------------ calendar geometry */
+  /** Monday-first calendar with a startDow offset so every date lands on its true weekday row. */
+  function calendar(year, daily, asOf) {
+    var jan1 = Date.UTC(year, 0, 1);
+    var startDow = (new Date(jan1).getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
+    var len = Math.round((Date.UTC(year + 1, 0, 1) - jan1) / 864e5);
+    var byDate = {};
+    (daily || []).forEach(function (d) { byDate[d.date] = d; });
+    var cells = [];
+    for (var i = 0; i < len; i++) {
+      var dt = new Date(jan1 + i * 864e5);
+      var iso = dt.toISOString().slice(0, 10);
+      var k = i + startDow;
+      cells.push({
+        i: i, iso: iso, month: dt.getUTCMonth(), dom: dt.getUTCDate(), dow: k % 7,
+        col: Math.floor(k / 7), row: k % 7, rec: byDate[iso] || null,
+        future: !!asOf && iso > asOf
+      });
+    }
+    var nCols = cells.length ? cells[cells.length - 1].col + 1 : 0;
+    var monthCols = [];
+    for (var m = 0; m < 12; m++) {
+      var first = cells.find(function (c) { return c.month === m && c.dom === 1; });
+      monthCols.push(first ? first.col : 0);
+    }
+    return { year: year, startDow: startDow, len: len, cells: cells, nCols: nCols, monthCols: monthCols };
+  }
+
+  function elapsedDays(year, asOf) {
+    if (!asOf) return 0;
+    var p = String(asOf).split("-").map(Number);
+    return Math.round((Date.UTC(p[0], p[1] - 1, p[2]) - Date.UTC(year, 0, 1)) / 864e5) + 1;
+  }
+
+  /** Single activity metric: sessions, falling back to tokens when no sessions exist at all. */
+  function activityMetric(daily) {
+    return (daily || []).some(function (d) { return Number(d.sessions) > 0; }) ? "sessions" : "tokens";
+  }
+
+  /** Five-step bins from active-day quantiles (25/50/75/90%); rank fallback for <5 days or <5 distinct values. */
+  function quantileBins(values) {
+    var nz = (values || []).map(Number).filter(function (v) { return v > 0; }).sort(function (a, b) { return a - b; });
+    var distinct = nz.filter(function (v, i) { return i === 0 || v !== nz[i - 1]; });
+    if (!nz.length) return { mode: "empty", th: [], bin: function () { return 0; } };
+    if (nz.length < 5 || distinct.length < 5) {
+      var nd = distinct.length;
+      return {
+        mode: "rank", th: distinct.slice(),
+        bin: function (v) {
+          v = Number(v);
+          if (!(v > 0)) return 0;
+          if (nd === 1) return 3;
+          var r = 0;
+          while (r < nd - 1 && distinct[r + 1] <= v) r++;
+          return 1 + Math.round((r / (nd - 1)) * 4);
+        }
+      };
+    }
+    var q = function (p) { return nz[Math.min(nz.length - 1, Math.floor(nz.length * p))]; };
+    var th = [q(0.25), q(0.5), q(0.75), q(0.9)];
+    return {
+      mode: "quantile", th: th,
+      bin: function (v) {
+        v = Number(v);
+        if (!(v > 0)) return 0;
+        return v < th[0] ? 1 : v < th[1] ? 2 : v < th[2] ? 3 : v < th[3] ? 4 : 5;
+      }
+    };
+  }
+
+  /* ------------------------------------------------------------------ token ribbon */
+  function heroSegLabel(seg) {
+    return String(seg.provenance || "").indexOf("official") === 0 ? t("seg_official") : t("seg_measured");
+  }
+
+  /** Level-1 segments (hero ≥2 → harnesses ≥2 → I/O) plus a level-2 zoom when the largest segment ≥ 60%. */
+  function ribbon(D) {
+    var segs = [];
+    var source = "io";
+    var hero = (D.hero && D.hero.segments) || [];
+    var hs = (D.harnesses || []).filter(function (x) { return Number(x.tokens) > 0; });
+    if (hero.filter(function (x) { return Number(x.tokens) > 0; }).length >= 2) {
+      source = "hero";
+      segs = hero.map(function (x, i) {
+        return { id: "seg" + i, label: heroSegLabel(x), tokens: Number(x.tokens), style: x.style };
+      });
+    } else if (hs.length >= 2) {
+      source = "harness";
+      segs = hs.slice().sort(function (a, b) { return b.tokens - a.tokens; }).map(function (x) {
+        return { id: "h-" + x.harness, label: x.label, tokens: Number(x.tokens), harness: x };
+      });
+    } else {
+      var S = D.summary || {};
+      var input = Number(S.tokens_input || 0), cached = Math.min(Number(S.tokens_cached || 0), input);
+      var other = S.tokens_other !== undefined ? Number(S.tokens_other) :
+        Number(S.tokens_measured || 0) - input - Number(S.tokens_output || 0);
+      segs = [
+        { id: "io-fresh", label: t("io_fresh"), tokens: input - cached },
+        { id: "io-cached", label: t("io_cached"), tokens: cached },
+        { id: "io-out", label: t("io_output"), tokens: Number(S.tokens_output || 0) },
+        { id: "io-other", label: t("io_other"), tokens: other }
+      ];
+    }
+    segs = segs.filter(function (x) { return x.tokens > 0; });
+    if (source !== "hero") segs.sort(function (a, b) { return b.tokens - a.tokens; });
+    var total = segs.reduce(function (a, x) { return a + x.tokens; }, 0);
+    var headIdx = 0;
+    segs.forEach(function (x, i) { if (x.tokens > segs[headIdx].tokens) headIdx = i; });
+    var head = segs[headIdx];
+    var magnify = !!head && total > 0 && head.tokens / total >= 0.6 && segs.length >= 2;
+    var tail = magnify ? segs.filter(function (x, i) { return i !== headIdx; }) : [];
+    var tailTotal = tail.reduce(function (a, x) { return a + x.tokens; }, 0);
+    return { source: source, segs: segs, total: total, head: head, headIdx: headIdx, magnify: magnify, tail: tail, tailTotal: tailTotal };
+  }
+
+  /* ------------------------------------------------------------------ model families */
+  function family(name) {
+    var n = String(name || "").toLowerCase();
+    var m;
+    if (n.indexOf("other-model") === 0) return "other";
+    if ((m = n.match(/^gpt-(\d+)/))) return "GPT-" + m[1];
+    if (/^o\d/.test(n)) return "OpenAI o";
+    if (n.indexOf("claude") === 0) return "Claude";
+    if (n.indexOf("gemini") === 0) return "Gemini";
+    if (n.indexOf("qwen") === 0) return "Qwen";
+    if (n.indexOf("deepseek") === 0) return "DeepSeek";
+    if (n.indexOf("glm") === 0) return "GLM";
+    if (n.indexOf("grok") === 0) return "Grok";
+    if (n.indexOf("codex") === 0) return "Codex";
+    if (n.indexOf("llama") === 0) return "Llama";
+    if (n.indexOf("mistral") === 0 || n.indexOf("codestral") === 0) return "Mistral";
+    return "other";
+  }
+
+  /** Aggregate models into at most `cap` families (+ other), by tokens. Tail tokens join "other". */
+  function families(models, tailTokens, cap) {
+    cap = cap || 6;
+    var agg = {};
+    (models || []).forEach(function (m) {
+      var f = family(m.model);
+      agg[f] = (agg[f] || 0) + Number(m.tokens || 0);
+    });
+    var other = (agg.other || 0) + Number(tailTokens || 0);
+    delete agg.other;
+    var list = Object.keys(agg).map(function (k) { return { name: k, tokens: agg[k] }; })
+      .sort(function (a, b) { return b.tokens - a.tokens; });
+    if (list.length > cap) {
+      list.slice(cap).forEach(function (x) { other += x.tokens; });
+      list = list.slice(0, cap);
+    }
+    if (other > 0) list.push({ name: t("fam_other"), tokens: other, other: true });
+    return list;
+  }
+
+  /* ------------------------------------------------------------------ misc */
+  function monogram(name) {
+    var str = String(name || "").trim();
+    if (!str) return "·";
+    try {
+      if (typeof Intl !== "undefined" && Intl.Segmenter) {
+        var it = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(str)[Symbol.iterator]().next();
+        if (!it.done) return it.value.segment.toUpperCase();
+      }
+    } catch (e) { /* fall through */ }
+    return Array.from(str)[0].toUpperCase();
+  }
+
+  function argmax(arr, key) {
+    var best = -1, bv = -Infinity;
+    (arr || []).forEach(function (x, i) {
+      var v = key ? Number(x[key]) : Number(x);
+      if (v > bv) { bv = v; best = i; }
+    });
+    return best;
+  }
+
+  function sum(arr, key) {
+    return (arr || []).reduce(function (a, x) { var v = Number(key ? x[key] : x); return a + (isFinite(v) ? v : 0); }, 0);
+  }
+
+  function readData() {
+    var node = document.getElementById("aiyear-data");
+    return JSON.parse(node.textContent);
+  }
+
+  return {
+    h: h, s: s, fill: fill, I18N: I18N, setLang: setLang, getLang: getLang, t: t,
+    num: num, fx: fx, pct: pct, pad2: pad2, tokParts: tokParts, tok: tok, tokUnit: tokUnit, tokCol: tokCol, tokAlt: tokAlt,
+    duration: duration, dotDate: dotDate, monthName: monthName, tzShort: tzShort,
+    calendar: calendar, elapsedDays: elapsedDays, activityMetric: activityMetric, quantileBins: quantileBins,
+    ribbon: ribbon, family: family, families: families, monogram: monogram, argmax: argmax, sum: sum, readData: readData
+  };
+})();
+if (typeof module !== "undefined" && module.exports) { module.exports = AIYEAR; }
+
+</script>
+<script>
+(function () {
+  "use strict";
+  var K = AIYEAR, h = K.h, s = K.s, t = K.t, num = K.num, tok = K.tok, pct = K.pct, pad2 = K.pad2;
+  K.setLang("ko");
+  var D = K.readData();
+  var $ = function (id) { return document.getElementById(id); };
+  var S = D.summary || {};
+  var isPriv = D.edition === "private";
+  var tz = K.tzShort(D.timezone);
+  var year = Number(D.year);
+  var asOf = String(D.as_of || "");
+  var elapsed = K.elapsedDays(year, asOf);
+  var period = K.dotDate(year + "-01-01") + " — " + K.dotDate(asOf);
+
+  if (isPriv) { $("priv-bar").textContent = t("private_bar"); $("priv-bar").classList.add("show"); }
+
+  /* ---------------------------------------------------------------- header + hero */
+  var P = D.profile || {};
+  K.fill($("hd-l"), h("b", { text: String(P.display_name || "").toUpperCase() }),
+    P.handle ? " · " + P.handle : "", " · " + year + " AI ANNUAL REPORT · AS OF " + K.dotDate(asOf));
+  $("hd-r").textContent = period;
+  $("h-k").textContent = t("hero_kicker", { y: year });
+
+  var heroTok = Number((D.hero && D.hero.headline_tokens) || S.tokens_measured || 0);
+  var hp = K.tokParts(heroTok);
+  $("big-n").textContent = ((D.hero && D.hero.is_approximate) ? "≈" : "") + hp.v;
+  $("big-u").textContent = hp.u;
+  $("h-b").textContent = K.tokAlt(heroTok) + " " + t("tokens_word");
+  $("h-raw").textContent = t("raw_tokens", { n: num(heroTok) });
+
+  var mode = String((D.hero && D.hero.mode) || "measured_only");
+  var official = Number((D.hero && D.hero.official_tokens) || 0);
+  var localTok = Number((D.hero && D.hero.local_measured_tokens) || S.tokens_measured || 0);
+  var modeKey = { measured_only: "mode_measured_only", disjoint_combined: "mode_disjoint_combined", juxtaposed: "mode_juxtaposed" }[mode] || "mode_measured_only";
+  var cacheStr = S.cache_hit_pct === null || S.cache_hit_pct === undefined ? "—" : K.fx(S.cache_hit_pct, 1) + "%";
+  K.fill($("h-src"),
+    t(modeKey, { n: num(S.sessions), o: tok(official), l: tok(localTok) }) + ". ",
+    h("b", { text: t("hero_io", { c: cacheStr, i: tok(S.tokens_input), o: tok(S.tokens_output) }) }));
+
+  /* profile */
+  $("ava").textContent = K.monogram(P.display_name);
+  $("p-nm").textContent = P.display_name || "";
+  $("p-hd").textContent = P.handle || "";
+  $("p-tg").textContent = P.tagline || "";
+  K.fill($("p-txt"),
+    t("prof_line1", { e: num(elapsed), a: num(S.active_days) }), " ",
+    t("prof_line2", { h: num(S.observed_harnesses), n: num(S.sessions), m: num(S.main_sessions), s: num(S.subagent_sessions) }), " ",
+    t("prof_line3", { p: num(S.total_projects) }));
+
+  /* KPI pills */
+  var R = D.records || {};
+  var pills = [
+    [t("k_sessions"), num(S.sessions), ""],
+    [t("k_active"), num(S.active_days), "/" + num(elapsed) + t("u_day")],
+    [t("k_streak"), num(S.longest_streak), t("u_day")],
+    S.cache_hit_pct !== null && S.cache_hit_pct !== undefined
+      ? [t("k_cache"), K.fx(S.cache_hit_pct, 1), "%"]
+      : [t("k_peak"), K.tokParts(R.peak_session_tokens).v, K.tokParts(R.peak_session_tokens).u],
+    [t("k_prod"), num(S.total_projects), t("u_count")]
+  ];
+  K.fill($("pill"), pills.map(function (p) {
+    return h("div", null, h("div", { class: "k", text: p[0] }), h("div", { class: "v" }, p[1], p[2] ? h("small", { text: p[2] }) : null));
+  }));
+
+  /* auto-fit hero number */
+  (function fitHero() {
+    var big = $("big"), host = big.parentNode, size = 222;
+    while (big.scrollWidth > host.clientWidth + 10 && size > 120) { size -= 4; big.style.fontSize = size + "px"; }
+  })();
+
+  /* ---------------------------------------------------------------- activity matrix */
+  var daily = D.daily || [];
+  var metric = K.activityMetric(daily);
+  var cal = K.calendar(year, daily, asOf);
+  var bins = K.quantileBins(daily.map(function (d) { return d[metric]; }));
+  var fmtMetric = function (v) { return metric === "sessions" ? num(v) : tok(v); };
+  K.fill($("act-h"), cal.len + "-Day Activity", h("span", { text: "· " + t("act_sub", { e: num(elapsed), a: num(S.active_days) }) }));
+  K.fill($("legend"), t("legend_low"), h("i", { style: { border: "1.5px solid var(--s0)" } }),
+    [1, 2, 3, 4, 5].map(function (b) { return h("i", { style: { background: "var(--s" + b + ")" } }); }), t("legend_high"));
+
+  var mx = $("mx"), X0 = 34, Y0 = 52, C = Math.min(26.4, (1440 - X0 - 4) / Math.max(1, cal.nCols)), RAD = C * 0.356, gridH = 7 * C;
+  var cx = function (c) { return X0 + c * C + C / 2; }, cy = function (r) { return Y0 + r * C + C / 2; };
+  var wd = t("wd_short");
+  [0, 2, 4, 6].forEach(function (r) { mx.appendChild(s("text", { class: "wd", x: 0, y: cy(r) + 4.5, text: wd[r] })); });
+  cal.cells.forEach(function (c) {
+    var a = { cx: cx(c.col), cy: cy(c.row), r: RAD };
+    if (c.future) Object.assign(a, { fill: "none", stroke: "var(--s0)", "stroke-dasharray": "2 2.5", "stroke-width": 1.2 });
+    else {
+      var b = c.rec ? bins.bin(c.rec[metric]) : 0;
+      if (!b) Object.assign(a, { fill: "none", stroke: "var(--s0)", "stroke-width": 1.5 });
+      else a.fill = "var(--s" + b + ")";
+    }
+    mx.appendChild(s("circle", a));
+  });
+  for (var m = 0; m < 12; m++) {
+    var mxX = cx(cal.monthCols[m]) - C / 2;
+    mx.appendChild(s("line", { x1: mxX, x2: mxX, y1: Y0 + gridH + 4, y2: Y0 + gridH + 10, stroke: "var(--rule-2)" }));
+    mx.appendChild(s("text", { x: mxX + 3, y: Y0 + gridH + 24, text: pad2(m + 1) }));
+  }
+  var monthly = D.monthly || [];
+  var pmI = K.argmax(monthly, metric);
+  var pdI = K.argmax(daily, metric);
+  var annots = [];
+  if (pmI >= 0 && Number(monthly[pmI][metric]) > 0) {
+    var pmCells = cal.cells.filter(function (c) { return c.month === pmI; });
+    var pa = cx(pmCells[0].col) - C / 2 + 3, pb = cx(pmCells[pmCells.length - 1].col) + C / 2 - 3;
+    mx.appendChild(s("path", { d: "M" + pa + "," + (Y0 - 5) + "V" + (Y0 - 12) + "H" + pb + "V" + (Y0 - 5), fill: "none", stroke: "var(--ink)", "stroke-width": 1.2 }));
+    var mLab = s("text", { class: "lab", x: pa, y: Y0 - 22,
+      text: metric === "sessions" ? t("peak_month", { m: pmI + 1, n: num(monthly[pmI][metric]) }) : t("peak_month_tok", { m: pmI + 1, n: tok(monthly[pmI][metric]) }) });
+    mx.appendChild(mLab);
+    annots.push(mLab);
+  }
+  if (pdI >= 0 && Number(daily[pdI][metric]) > 0) {
+    var pk = cal.cells.find(function (c) { return c.iso === daily[pdI].date; });
+    if (pk) {
+      var px = cx(pk.col), py = cy(pk.row);
+      mx.appendChild(s("circle", { cx: px, cy: py, r: RAD + 4, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5 }));
+      var dText = metric === "sessions" ? t("peak_day", { d: K.dotDate(daily[pdI].date).slice(5), n: num(daily[pdI][metric]) })
+        : t("peak_day_tok", { d: K.dotDate(daily[pdI].date).slice(5), n: tok(daily[pdI][metric]) });
+      var dLab = s("text", { class: "lab", x: 0, y: Y0 - 22, "text-anchor": "end", text: dText });
+      mx.appendChild(dLab);
+      /* the leader climbs the gutter between two columns so it never strikes through the dots above the peak */
+      var side = -1, lead = s("path", { fill: "none", stroke: "var(--ink)", "stroke-width": 1.2 });
+      var route = function () {
+        var gx = pk.row === 0 ? px : px + side * C / 2, rr = RAD + 4;
+        /* a gutter that sits on a bracket leg continues that leg instead of doubling it */
+        if (annots.length && pk.row !== 0) [pa, pb].forEach(function (leg) { if (Math.abs(gx - leg) <= 4) gx = leg; });
+        lead.setAttribute("d", pk.row === 0 ? "M" + px + "," + (py - rr) + "V" + (Y0 - 12)
+          : "M" + (px + side * rr * 0.7071).toFixed(2) + "," + (py - rr * 0.7071).toFixed(2) + "L" + gx + "," + (py - C / 2) + "V" + (Y0 - 12));
+        dLab.setAttribute("text-anchor", side < 0 ? "end" : "start");
+        dLab.setAttribute("x", gx - side * 4);
+      };
+      route();
+      mx.appendChild(lead);
+      if (dLab.getBBox().x < 0) { side = 1; route(); }
+      if (annots.length) {
+        var a1 = annots[0].getBBox(), a2 = dLab.getBBox();
+        if (a1.x < a2.x + a2.width + 16 && a2.x < a1.x + a1.width + 16) {
+          /* labels collide: merge into one line anchored at the bracket */
+          annots[0].textContent = annots[0].textContent + "  ·  " + dText;
+          dLab.remove();
+          var mb = annots[0].getBBox();
+          if (mb.x + mb.width > 1440) {
+            /* flush with the bracket's right end, unless that would push the text off the left edge */
+            annots[0].setAttribute("text-anchor", "end");
+            annots[0].setAttribute("x", Math.min(1440, Math.max(pb, mb.width)));
+          }
+        }
+      }
+    }
+  }
+
+  /* 24h rhythm strip */
+  var rh = $("rhythm"), hrs = (D.hourly || []).map(function (x) { return Number(x.sessions || 0); });
+  if (!hrs.some(function (v) { return v > 0; })) hrs = (D.hourly || []).map(function (x) { return Number(x.tokens || 0); });
+  var hMax = Math.max.apply(null, hrs.concat([0])), hPk = hrs.indexOf(hMax);
+  rh.appendChild(s("text", { class: "lab", x: 0, y: 31, text: t("hourly_title", { tz: tz }) }));
+  rh.appendChild(s("text", { x: 185, y: 32, "text-anchor": "end", text: "00" }));
+  hrs.forEach(function (v, i) {
+    var x = 198 + i * 42;
+    if (v <= 0 || hMax <= 0) { rh.appendChild(s("rect", { x: x, y: 38, width: 37, height: 1, fill: "var(--rule-2)" })); return; }
+    var bh = Math.max(2, (v / hMax) * 34);
+    rh.appendChild(s("rect", { x: x, y: 39 - bh, width: 37, height: bh, fill: i === hPk ? "var(--accent)" : "var(--s2)" }));
+  });
+  rh.appendChild(s("text", { x: 198 + 24 * 42 + 4, y: 32, text: pad2(Math.max(0, hrs.length - 1)) }));
+  if (hMax > 0) rh.appendChild(s("text", { class: "lab", x: 1440, y: 31, "text-anchor": "end", text: t("hourly_peak", { h: pad2(hPk), n: num(hMax) }) }));
+
+  /* ---------------------------------------------------------------- token ribbon */
+  var RB = K.ribbon(D);
+  var tk = $("tk"), W = 1440, SH = 46, Y1 = 28, GAP = 2;
+  K.fill($("tk-h"), t("tok_title"), h("span", { text: "· " + t("tok_sub", { t: tok(RB.total) }) }));
+  var basePal = ["var(--accent)", "var(--accent-tint)", "var(--teal)", "var(--teal-tint)", "var(--s5)", "var(--s3)", "var(--ink-3)", "var(--rule-2)"];
+  var ioPal = { "io-fresh": "var(--accent)", "io-cached": "var(--accent-tint)", "io-out": "var(--teal)", "io-other": "var(--teal-tint)" };
+  var inkOn = function (c) { return /tint|rule|s1|s2/.test(c) ? "var(--ink)" : /s5/.test(c) ? "var(--paper)" : "#FFFFFF"; };
+  var tailIdx = 0;
+  RB.segs.forEach(function (sg, i) {
+    if (RB.source === "io") sg.col = ioPal[sg.id] || basePal[i % basePal.length];
+    else if (RB.magnify) sg.col = i === RB.headIdx ? "var(--accent)" : (tailIdx++ % 2 ? "var(--teal-tint)" : "var(--teal)");
+    else sg.col = basePal[i % basePal.length];
+  });
+  var legItems = RB.magnify
+    ? [[RB.head.label, "var(--accent)"], [t("tok_tail", { k: RB.tail.length }), "var(--teal)"]]
+    : RB.segs.slice(0, 5).map(function (sg) { return [sg.label, sg.col]; });
+  K.fill($("tk-leg"), legItems.map(function (it, i) {
+    return [h("i", { class: i ? "gap" : "", style: { background: it[1] } }), it[0]];
+  }));
+
+  function stripLabel(x, y, w, sg, share, base) {
+    if (w <= 200) return false;
+    var tc = inkOn(sg.col);
+    tk.appendChild(s("text", { class: "in", x: x + 14, y: y + 29, fill: tc, style: { fill: tc }, text: sg.label + " · " + tok(sg.tokens) }));
+    tk.appendChild(s("text", { class: "in2", x: x + w - 12, y: y + 29, "text-anchor": "end", opacity: 0.85, style: { fill: tc }, text: pct(sg.tokens, base) }));
+    return true;
+  }
+  /** Elbow-leader callouts for segments too narrow for an inside label: one row per segment,
+      leftmost segment on the top row, labels end-aligned left of the leftmost leader so lines never cross text. */
+  function callouts(items, top, base) {
+    if (!items.length) return;
+    var minX = Math.min.apply(null, items.map(function (it) { return it[1]; }));
+    var TX = Math.max(620, minX - 40);
+    items.slice().sort(function (a, b) { return a[1] - b[1]; }).forEach(function (it, i) {
+      var ty = top + 22 + i * 24, mxp = it[1];
+      tk.appendChild(s("path", { d: "M" + mxp + "," + (top + 3) + "V" + (ty - 4) + "H" + (TX + 8), fill: "none", stroke: "var(--ink-3)", "stroke-width": 1 }));
+      tk.appendChild(s("circle", { cx: mxp, cy: top + 3, r: 2, fill: "var(--ink)" }));
+      tk.appendChild(s("text", { class: "lab2", x: TX, y: ty, "text-anchor": "end", text: it[0].label + "  " + tok(it[0].tokens) + " · " + pct(it[0].tokens, base) }));
+    });
+  }
+  var avail1 = W - GAP * Math.max(0, RB.segs.length - 1), x = 0, lx0 = 0;
+  RB.segs.forEach(function (sg, i) {
+    var w = RB.total ? (sg.tokens / RB.total) * avail1 : 0;
+    if (RB.magnify && i !== RB.headIdx && lx0 === 0) lx0 = x;
+    var first = i === 0, last = i === RB.segs.length - 1;
+    tk.appendChild(s("rect", { x: x, y: Y1, width: Math.max(1.5, w), height: SH, fill: sg.col, rx: first || last ? 3 : 0 }));
+    if (!(RB.magnify && i !== RB.headIdx)) stripLabel(x, Y1, w, sg, RB.total, RB.total);
+    x += w + GAP;
+  });
+  var infoSrc = RB.magnify && RB.source === "harness" ? RB.tail.map(function (sg) { return sg.harness; }) : null;
+  var infoAgg = infoSrc ? {
+    n: K.sum(infoSrc, "sessions"), i: K.sum(infoSrc, "tokens_input"), c: K.sum(infoSrc, "tokens_cached"), o: K.sum(infoSrc, "tokens_output")
+  } : { n: S.sessions, i: S.tokens_input, c: S.tokens_cached, o: S.tokens_output };
+  var infoText = t("tok_info", { n: num(infoAgg.n), c: infoAgg.i ? pct(infoAgg.c, infoAgg.i) : "—", i: tok(infoAgg.i), o: tok(infoAgg.o) });
+  /** Caption under the ribbon. Its scope is spelled out first — the whole year, or only the zoomed tail (in the zoom colour). */
+  function infoLine(y) {
+    return s("text", { x: 0, y: y },
+      s("tspan", { class: "scope" + (infoSrc ? " z" : ""), text: infoSrc ? t("tok_scope_tail", { t: tok(RB.tailTotal) }) : t("tok_scope_all") }),
+      " " + infoText);
+  }
+
+  if (RB.magnify) {
+    var Y2 = Y1 + SH + 48;
+    tk.appendChild(s("text", { class: "lab", x: W, y: Y1 - 10, "text-anchor": "end",
+      text: t("tok_magnify", { l: t("tok_tail", { k: RB.tail.length }), t: tok(RB.tailTotal), p: pct(RB.tailTotal, RB.total) }) }));
+    tk.appendChild(s("path", { d: "M" + lx0 + "," + (Y1 + SH + 2) + "L0," + (Y2 - 4) + "L" + W + "," + (Y2 - 4) + "L" + W + "," + (Y1 + SH + 2) + "Z", fill: "var(--teal)", opacity: 0.07 }));
+    tk.appendChild(s("line", { x1: lx0, y1: Y1 + SH + 2, x2: 0, y2: Y2 - 4, stroke: "var(--teal)", "stroke-width": 1, opacity: 0.6 }));
+    tk.appendChild(s("line", { x1: W, y1: Y1 + SH + 2, x2: W, y2: Y2 - 4, stroke: "var(--teal)", "stroke-width": 1, opacity: 0.6 }));
+    var avail2 = W - GAP * Math.max(0, RB.tail.length - 1), x2 = 0, small = [];
+    RB.tail.forEach(function (sg, i) {
+      var w = (sg.tokens / RB.tailTotal) * avail2;
+      var lastT = i === RB.tail.length - 1;
+      tk.appendChild(s("rect", { x: x2, y: Y2, width: Math.max(2, w), height: SH, fill: sg.col, rx: i === 0 || lastT ? 3 : 0 }));
+      if (!stripLabel(x2, Y2, w, sg, RB.tailTotal, RB.tailTotal)) small.push([sg, x2 + Math.max(2, w) / 2]);
+      x2 += w + GAP;
+    });
+    callouts(small, Y2 + SH, RB.tailTotal);
+    tk.appendChild(infoLine(Y2 + SH + 22));
+    tk.setAttribute("height", Y2 + SH + 22 + Math.max(1, small.length) * 24 - 10);
+  } else {
+    var smallTop = [];
+    x = 0;
+    RB.segs.forEach(function (sg) {
+      var w = RB.total ? (sg.tokens / RB.total) * avail1 : 0;
+      if (w <= 200) smallTop.push([sg, x + Math.max(1.5, w) / 2]);
+      x += w + GAP;
+    });
+    callouts(smallTop, Y1 + SH, RB.total);
+    tk.appendChild(infoLine(Y1 + SH + 22));
+    tk.setAttribute("height", Y1 + SH + 22 + Math.max(1, smallTop.length) * 24 - 10);
+  }
+
+  /* ---------------------------------------------------------------- 2x2 grid helpers */
+  function row(cls, cols) { return h("div", { class: "r" + (cls ? " " + cls : "") }, cols); }
+  function bar(frac, extra) { return h("span", { class: "tr" }, h("i", { class: extra || "", style: { width: (Math.max(0, Math.min(1, frac)) * 100).toFixed(2) + "%" } })); }
+  /** Queue adaptive row rendering until every anchored module is filled (measurement needs final heights). */
+  var pendingRows = [];
+  function adaptiveRows() { pendingRows.push(Array.prototype.slice.call(arguments)); }
+  /** Render as many rows as the cell can hold (adaptive), between min and max. */
+  function runAdaptiveRows(cellId, hostId, items, maxN, minN, render) {
+    var cell = $(cellId), host = $(hostId), anchor = cell.querySelector(".anchor");
+    var n = Math.min(items.length, minN);
+    var draw = function () { K.fill(host, items.slice(0, n).map(render)); };
+    draw();
+    var free = function () {
+      var cb = cell.getBoundingClientRect(), hb = host.getBoundingClientRect();
+      var bottom = cb.bottom - (anchor ? anchor.getBoundingClientRect().height : 0);
+      return bottom - hb.bottom;
+    };
+    var rowH = host.firstChild ? host.firstChild.offsetHeight : 28;
+    while (n < Math.min(items.length, maxN) && free() > rowH + 6) { n++; draw(); }
+    while (n > 1 && free() < 0) { n--; draw(); }
+    /* all items shown with room to spare: open the row rhythm up (max 40px) instead of leaving a hole */
+    if (n === items.length && n > 0 && free() > 24) {
+      var target = Math.min(40, rowH + Math.floor((free() - 16) / n));
+      Array.prototype.forEach.call(host.children, function (r) { r.style.height = target + "px"; });
+    }
+  }
+
+  /* Harnesses: all (grey) vs main (accent) dual bars + main/sub stack */
+  var HS = (D.harnesses || []).slice().sort(function (a, b) { return b.sessions - a.sessions; });
+  var hsMax = Math.max(1, Math.max.apply(null, HS.map(function (x) { return x.sessions; }).concat([0])));
+  $("har-h").textContent = t("har_title");
+  K.fill($("har-leg"), h("span", { class: "sw", style: { background: "var(--ink-3)" } }), t("leg_total"),
+    h("span", { class: "sw", style: { background: "var(--accent)", "margin-left": "10px" } }), t("leg_main"));
+  adaptiveRows("c-har", "har-rows", HS, 8, 4, function (x, i) {
+    return row("", [h("span", { class: "rk", text: pad2(i + 1) }), h("span", { class: "nm", text: x.label }),
+      h("span", { class: "tr dual" },
+        h("i", { class: "g", style: { width: (x.sessions / hsMax * 100).toFixed(2) + "%" } }),
+        h("i", { class: "a", style: { width: (x.main_sessions / hsMax * 100).toFixed(2) + "%" } })),
+      h("span", { class: "vv" }, num(x.sessions), " ", h("small", { text: "/ " + num(x.main_sessions) }))]);
+  });
+  var kinds = [[t("main_word"), Number(S.main_sessions || 0), "var(--ink)"], [t("sub_word"), Number(S.subagent_sessions || 0), "var(--accent)"]];
+  K.fill($("kinds"), kinds.filter(function (k) { return k[1] > 0; }).map(function (k) { return h("div", { style: { flex: k[1] + " 1 0", background: k[2] } }); }));
+  K.fill($("kinds-kv"), kinds.map(function (k) { return h("span", null, h("span", { class: "sw", style: { background: k[2] } }), k[0] + " ", h("b", { text: num(k[1]) })); }),
+    h("span", { text: t("sub_share", { p: pct(S.subagent_sessions, S.sessions), r: S.main_sessions ? K.fx(S.subagent_sessions / S.main_sessions, 2) : "0" }) }));
+
+  /* Models: unified unit + family stack */
+  var MS = D.models || [], mMax = Math.max(1, Math.max.apply(null, MS.map(function (x) { return x.tokens; }).concat([0])));
+  var mUnit = K.tokUnit(mMax);
+  $("mod-h").textContent = t("mod_title");
+  $("mod-meta").textContent = t("mod_meta", { n: num((D.models_meta && D.models_meta.distinct_count) || MS.length) });
+  var modelVal = function (n) { var c = K.tokCol(n, mUnit); return h("span", { class: "vv" + (c.minor ? " minor" : ""), text: c.text }); };
+  adaptiveRows("c-mod", "mod-rows", MS, 9, 4, function (x, i) {
+    return row("", [h("span", { class: "rk", text: pad2(i + 1) }), h("span", { class: "nm c", text: x.model }), bar(x.tokens / mMax), modelVal(x.tokens)]);
+  });
+  var fams = K.families(MS, D.models_meta && D.models_meta.tail_tokens, 6);
+  var famTot = K.sum(fams, "tokens");
+  var shades = ["var(--s5)", "var(--s4)", "var(--s3)", "var(--s2)", "var(--s1)", "var(--teal)", "var(--rule-2)"];
+  K.fill($("fams"), fams.map(function (f, i) { return h("div", { style: { flex: f.tokens + " 1 0", background: f.other ? "var(--rule-2)" : shades[i % 6] } }); }));
+  K.fill($("fams-kv"), fams.map(function (f, i) {
+    return h("span", null, h("span", { class: "sw", style: { background: f.other ? "var(--rule-2)" : shades[i % 6] } }), f.name + " ", h("b", { text: pct(f.tokens, famTot, 0) }));
+  }));
+
+  /* Productions: ink bars; public edition shows only the fixed 132px blur bar */
+  var PR = D.projects || [], pMax = Math.max(1, Math.max.apply(null, PR.map(function (x) { return x.sessions; }).concat([0])));
+  $("prod-h").textContent = t("prod_title");
+  $("prod-meta").textContent = t(isPriv ? "prod_meta_priv" : "prod_meta", { n: num(S.total_projects) });
+  K.fill($("prod-rows"), PR.slice(0, 10).map(function (p, i) {
+    var name = p.redacted
+      ? h("span", { class: "nm" }, h("i", { class: "blur", "data-blur-width": String(p.blur_width), "aria-label": t("redacted"), style: { width: p.blur_width + "px" } }))
+      : h("span", { class: "nm", text: p.label });
+    return row("pr", [h("span", { class: "rk", text: pad2(i + 1) }), name, bar(p.sessions / pMax), h("span", { class: "vv", text: num(p.sessions) })]);
+  }));
+  if (!PR.length) K.fill($("prod-rows"), h("p", { class: "kv", text: t("none") }));
+
+  /* Skills + speed tiers */
+  var SK = D.skills || [], skMax = Math.max(0, Math.max.apply(null, SK.map(function (x) { return x.count; }).concat([0])));
+  var skMeta = D.skills_meta || {};
+  $("sk-h").textContent = t("sk_title");
+  $("sk-meta").textContent = t("sk_meta", { n: num(skMeta.total_invocations || K.sum(SK, "count")) });
+  var fewSkills = skMax < 10;
+  if (SK.length) {
+    adaptiveRows("c-sk", "sk-rows", SK, 7, 3, function (x, i) {
+      return row("sk" + (fewSkills ? " few" : ""), [h("span", { class: "rk", text: pad2(i + 1) }), h("span", { class: "nm c", text: x.name }),
+        fewSkills ? h("span", { class: "ld" }) : bar(x.count / Math.max(1, skMax)), h("span", { class: "vv", text: num(x.count) })]);
+    });
+  } else K.fill($("sk-rows"), h("p", { class: "kv", text: t("none") }));
+  var SMS = D.speed_modes_sessions || {}, SME = D.speed_modes || {};
+  K.fill($("tiers-h"), h("span", { text: t("speed_h") }), h("span", { text: t("tiers_unit") }));
+  K.fill($("tiers"), ["priority", "ultrafast", "fast"].map(function (k) {
+    var v = Number(SMS[k] || 0), e = Number(SME[k] || 0);
+    return h("div", null, h("div", { class: "k", text: t("tier_" + k) }), h("div", { class: "v" + (v === 0 && e === 0 ? " z" : ""), text: num(v) }),
+      h("p", { text: t("tier_ev", { n: num(e) }) }));
+  }));
+
+  pendingRows.forEach(function (args) { runAdaptiveRows.apply(null, args); });
+  $("colo").textContent = t(isPriv ? "colo_priv" : "colo", { p: period, tz: tz });
+  document.documentElement.dataset.ready = "1";
+})();
+</script>
+</body>
+</html>

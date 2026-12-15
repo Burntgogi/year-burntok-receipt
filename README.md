@@ -1,0 +1,213 @@
+<h1 align="center">year-burntok-receipt:<br>올해 태운 AI 토큰 영수증을<br>연간 웹앱과 포스터로 뽑습니다.</h1>
+
+<p align="center">
+  로컬과 여러 머신에 분산된 코딩 에이전트 로그를 모아<br>
+  개인 소장용(Private)과 웹 공개용(Public) 연간 인포그래픽을 만듭니다.
+</p>
+
+<p align="center">
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-315BFF" alt="Python 3.11 이상"></a>
+  <a href="#지원-하네스와-작동-원칙"><img src="https://img.shields.io/badge/harnesses-6_built--in-2f80ed" alt="내장 하네스 6종"></a>
+  <a href="#결과-예시"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="산출물: 인터랙티브 웹앱 + 4:5 포스터"></a>
+  <a href="#공개-안전성과-검증"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="3중 공개 검증 게이트"></a>
+  <a href="#확인한-범위"><img src="https://img.shields.io/badge/tests-21_passed-3aa675" alt="회귀 테스트 21종 통과"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555" alt="라이선스: MIT"></a>
+</p>
+
+<p align="center">
+  <strong>한국어</strong> · <a href="README.en.md">English</a> ·
+  <a href="#결과-예시">결과 예시</a> · <a href="#에이전트에게-전달하는-방법">에이전트 사용법</a> ·
+  <a href="#직접-실행과-설정">직접 실행</a> · <a href="#확인한-범위">확인한 범위</a>
+</p>
+
+중앙 세션 인덱스가 없어도 동작합니다. Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Antigravity의 로그를 읽기 전용으로 수집해 단일 HTML 인터랙티브 웹앱과 1600×2000 포스터 PNG를 생성합니다. 집계·중복 제거·비식별 투영·누출 검사는 모두 결정적 Python 코어가 담당하고, 코딩 에이전트는 탐지 확인과 실행 순서만 조율합니다.
+
+이 저장소를 클론한 뒤 사용 중인 코딩 에이전트에게 아래 문구를 그대로 전달하세요.
+
+```text
+이 저장소의 AGENTS.md를 따라 내 2026년 AI 연말결산 인터랙티브 웹앱과 포스터 PNG(개인 소장용 private + 웹 공개용 public)를 만들어 줘.
+aiyear doctor --json과 aiyear discover --year 2026 --json부터 실행해 탐지된 하네스·원격 후보를 보여 주고, 내가 추가로 쓰는 하네스가 있는지 먼저 물어봐 줘. 추가 언급이 없더라도 허용된 범위 안에서 AI 하네스 흔적을 읽기 전용(원문 비접촉, 구조 확인은 --shape-only만 사용)으로 점검한 뒤 진행하고, 세션 원문이나 private 실명 출력은 절대 읽거나 인용하지 마.
+```
+
+## 결과 예시
+
+실제 사용자 데이터 없이 합성 샤드로 생성한 공개판(Public) 예시입니다. 이미지를 누르면 1600×2000 원본 크기로 볼 수 있습니다.
+
+<p align="center">
+  <a href="examples/demo/poster.png"><img src="examples/demo/poster.png" alt="합성 데이터로 생성한 aiyear 공개판 4:5 스위스 에디토리얼 포스터. 연간 토큰, 365일 활동 매트릭스, 24시간 리듬, 토큰 구성 리본, 하네스·모델·스킬과 132px 고정 폭 블러 프로덕션을 포함한다." width="720"></a>
+</p>
+
+| 산출물 | 설명 | 예시 파일 |
+| --- | --- | --- |
+| 인터랙티브 웹앱 | 단일 정적 HTML(외부 요청 0건), Paper/Ink 테마, 한/영 전환, 일·주·누적 크로스페이드, 월 브러시, 2단 확대 토큰 리본, 하네스 FLIP 순위 전환, 프로덕션 아코디언 | [index.html](examples/demo/index.html) |
+| 4:5 포스터 | 1600×2000 PNG(메타 청크 0건) + 단일 HTML 원본, 공개판 프로젝트명 132px 고정 폭 블러 | [poster.png](examples/demo/poster.png) · [poster.html](examples/demo/poster.html) |
+| 공개 검증 매니페스트 | 양성 토큰 검증·비간섭 검사·SHA-256 해시 통과 기록 | [VERIFIED.json](examples/demo/VERIFIED.json) |
+
+`examples/demo/index.html`을 내려받아 브라우저에서 바로 열어 동작을 확인할 수 있습니다.
+
+## 에이전트에게 전달하는 방법
+
+공통 지침은 루트의 [AGENTS.md](AGENTS.md) 한 곳에만 둡니다. 하네스별 진입 파일은 모두 `AGENTS.md`를 가리키는 얇은 포인터입니다.
+
+```text
+AGENTS.md                  # 유일한 에이전트 실행 계약
+CLAUDE.md                  # Claude Code용 포인터
+GEMINI.md                  # Gemini CLI / Antigravity용 포인터
+.cursor/rules/aiyear.mdc   # Cursor용 포인터
+skills/aiyear/SKILL.md     # 스킬 로더용 래퍼
+```
+
+### 1. 저장소 준비
+
+```bash
+git clone https://github.com/Burntgogi/year-burntok-receipt.git
+cd year-burntok-receipt
+pip install -e .
+```
+
+Python 3.11 이상이 필요합니다. 핵심 런타임 의존성은 표준 라이브러리와 Windows용 `tzdata`뿐입니다. 설치 후 CLI는 `burntok` 또는 `aiyear` 둘 다 같은 명령으로 동작합니다.
+
+### 2. 상황별 에이전트 전달 문구
+
+원하는 시나리오에 맞춰 아래 문구를 그대로 복사해 에이전트 세션에 입력하세요.
+
+| 상황 | 에이전트에게 전달할 문구 |
+| --- | --- |
+| 자동 탐지로 바로 제작 | `이 저장소의 AGENTS.md를 따라 내 2026년 AI 연말결산 웹앱과 포스터(private + public)를 만들어 줘. aiyear doctor --json과 aiyear discover --year 2026 --json을 실행해 탐지 결과를 보여 주고 추가 하네스 유무를 물어봐 줘. 없더라도 허용된 AI 설정 경로에서 흔적을 메타데이터·--shape-only로만 확인한 뒤 진행해 줘.` |
+| 내 환경 정보를 미리 주고 제작 | `AGENTS.md를 따라 2026년 AI 연말결산을 만들어 줘. 주로 쓴 하네스는 [Codex, Claude Code], 타임존은 Asia/Seoul, 프로필은 [표시명 / @핸들]이야. 공식 웹 대시보드 수치가 있으면 aiyear.toml에 반영해 줘(저장소 밖 ~/.aiyear/2026/에 생성).` |
+| 여러 대 PC 기록 합산 | `AGENTS.md를 따라 내 2026년 AI 연말결산을 만들어 줘. 다른 PC에서 뽑아 온 샤드 폴더(./aiyear-export)를 먼저 aiyear import로 병합한 뒤 로컬 기록과 함께 빌드해 줘.` |
+| 제로-PII 데모로 먼저 확인 | `개인 데이터에 접근하지 말고 aiyear demo --json만 실행해서 웹앱과 포스터가 정상 생성되는지 확인해 줘.` |
+| 미분류 모델 확인 후 허용 | `aiyear models --year 2026 --json으로 OTHER-MODEL로 가려진 항목을 확인하고, 내가 승인한 공개 모델명만 ~/.aiyear/2026/aiyear.toml의 [public] allow_models에 넣어 재빌드해 줘.` |
+
+### 3. 에이전트가 따라야 하는 계약
+
+에이전트는 산문을 임의로 해석하지 않고 `aiyear` CLI가 출력하는 `NEXT` JSON과 종료코드만 따릅니다.
+
+| 종료코드 | 상태 | 에이전트 동작 |
+| ---: | --- | --- |
+| `0` | `PASS` | 다음 명령 실행 또는 비식별 요약 보고 |
+| `10` | `CONFIRM_REQUIRED` | 사용자 확인 요청(1위 모델이 `OTHER-MODEL`로 분류된 경우 등) |
+| `12` | `PARTIAL` | 누락 범위(브라우저 미설치, 미지원 하네스 등)를 그대로 보고 |
+| `20` | `FAIL` | 공개 승격 중단. 우회 스크립트나 HTML 수동 편집 금지 |
+| `30` | `BLOCKED` | 환경 오류 또는 0건 데이터. `doctor` 진단 보고 후 종료 |
+
+에이전트는 세션 원문을 `cat`으로 읽지 않습니다(과거 대화 속 간접 프롬프트 인젝션 차단). 또한 `.ssh`·`.aws`·`.gnupg`·브라우저 프로필·`.env`는 탐색에서 하드 차단합니다. 알 수 없는 로그 구조는 값이 마스킹된 `aiyear inspect --shape-only <경로>`로만 확인합니다.
+
+## 직접 실행과 설정
+
+에이전트 없이 터미널에서 직접 실행할 수도 있습니다.
+
+```bash
+# 1. 환경 점검 (Python, tzdata, Chrome/Edge, 외부 작업공간 격리)
+burntok doctor --json      # 또는 aiyear doctor --json
+
+# 2. 합성 데이터 데모 (개인정보 접근 0건)
+burntok demo --out ./demo-out
+
+# 3. 자동 탐지 후 2026년 개인판 + 공개판 동시 빌드
+burntok discover --year 2026
+burntok run --year 2026 --yes
+```
+
+결과물은 저장소 **바깥**의 `AIYEAR_HOME`(기본 `~/.aiyear/<연도>/`, 권한 `0700`)에 생성됩니다.
+
+- 개인 소장용: `~/.aiyear/2026/dist/private/` (`index.PRIVATE.html`, `poster.PRIVATE.png`)
+- 웹 공개용: `~/.aiyear/2026/dist/public/` (`index.html`, `poster.html`, `poster.png`, `VERIFIED.json`)
+
+<details>
+<summary>설정 파일(aiyear.toml) 작성 예시 보기</summary>
+
+명시 설정이 필요하면 [aiyear.example.toml](aiyear.example.toml)을 `~/.aiyear/2026/aiyear.toml`로 복사해 편집한 뒤 `aiyear run --config ~/.aiyear/2026/aiyear.toml`로 실행합니다. 설정 파일은 저장소 안이 아니라 `AIYEAR_HOME`에 둡니다.
+
+```toml
+year = 2026
+timezone = "Asia/Seoul"
+discovery = "augment" # auto | augment | only
+
+[profile]
+display_name = "Developer"
+handle = "@developer"
+tagline = "Annual AI workflow ledger"
+
+[harnesses]
+include = ["codex", "claude_code", "opencode", "gemini_cli"]
+exclude = []
+
+[public]
+# 표준 문법 밖의 신규 공개 모델명을 수동 허용할 때만 추가
+allow_models = []
+
+# 공식 웹 대시보드 수치 (겹치지 않음이 확인될 때만 합산, 아니면 병치 대조)
+# [[official]]
+# id = "dashboard-primary"
+# provider = "openai"
+# harness = "codex"
+# metric = "total_tokens"
+# value = 1200000000
+# display = "1.20B"
+# precision = "rounded"
+# unit_step = 10000000
+# covers_harnesses = ["codex"]
+# disjoint_from_local = false
+# as_of = "2026-12-15"
+```
+
+</details>
+
+### 여러 대 PC 합산 (오프라인 임포트)
+
+추가 머신의 로그 원문을 복사하지 않고, 원문 0바이트 샤드만 추출해 메인 머신으로 가져옵니다.
+
+```bash
+# 추가 머신에서 실행 (원문·경로 0바이트, 표준 라이브러리만 사용)
+python -m aiyear.probe --offline --year 2026 --out ./aiyear-export/
+
+# 프로젝트 이름조차 내보내지 않으려면 --no-identity 추가
+python -m aiyear.probe --offline --year 2026 --out ./aiyear-export/ --no-identity
+
+# 메인 머신에서 병합 후 빌드
+aiyear import ./aiyear-export/ --year 2026
+aiyear run --year 2026 --yes
+```
+
+## 지원 하네스와 작동 원칙
+
+| 하네스 | 기본 탐지 경로 (+ WSL 파일시스템) | 수집 형식 |
+| --- | --- | --- |
+| `codex` | `~/.codex/sessions` | JSONL (`session_meta`, `token_count`, 도구 호출) |
+| `claude_code` | `~/.claude/projects` | JSONL (`user`, `assistant` usage, 구조화 `tool_use`/`Skill`) |
+| `opencode` | `~/.local/share/opencode` | SQLite(`opencode.db`, Online Backup API) + 레거시 JSON |
+| `gemini_cli` | `~/.gemini/tmp/**/chats` | 세션 JSON (`messages[]`, `tokens`, `toolCalls`) |
+| `cursor` | `~/.cursor`, `%APPDATA%/Cursor` | 에이전트 트랜스크립트 JSONL |
+| `antigravity` | `~/.gemini/antigravity/brain` | 대화 세션 메타데이터 |
+
+- **추가 AI 하네스 흔적 탐지**: 내장 6종 외에 `aider`, `continue`, `windsurf`, `cline`, `roo_code`, `goose`, `amp`, `omp`, `pi`, `dsh`, `vibe`의 설정 디렉터리와 바이너리 존재를 읽기 전용으로 함께 탐지해 `detected_uncollected`로 보고합니다(대화 원문 읽기 없음).
+- **단일 시간대 파생**: 모든 이벤트는 UTC로 저장하고, 일·월·요일·시간 통계는 `timezone` 하나에서만 계산합니다.
+- **중복·누적 정규화**: `--resume`/fork 복제 메시지와 WSL `/mnt/c` 이중 경로는 이벤트 키 `k` 합집합으로 제거합니다. 누적 카운터 리셋과 비정상 이월은 코어 한 곳에서 정규화합니다.
+- **동적 모델 정규화**: 특정 연도 모델 목록을 고정하지 않습니다. 사용자 로그의 모델명에서 Bedrock ARN 계정 ID와 스냅샷 날짜 꼬리를 제거한 뒤 벤더 접두·표준 어휘 문법으로 통과시키고, 사내 배포명·미지 문자열은 `OTHER-MODEL-01..n`으로 격리합니다.
+
+## 공개 안전성과 검증
+
+| 방어 계층 | 동작 |
+| --- | --- |
+| 외부 작업공간 격리 | 샤드·HMAC 키·라벨·개인판은 저장소 밖 `AIYEAR_HOME`에 생성. Git 저장소 내부 지정 시 실행 거부 |
+| 허용목록 독립 투영 | 개인판 HTML을 치환·CSS 블러하지 않고, 별도 서브프로세스가 허용 필드만 받아 공개판 렌더링 |
+| Zero-Glyph 고정 폭 블러 | 공개판 DOM과 PNG에 프로젝트 실명이 존재하지 않으며 모든 블러 바가 정확히 `132px`(분산 0) |
+| 3중 공개 검증 게이트 | ① 양성 토큰 검증(일반어 `web`/`claude` 오탐 0건) ② 비간섭 검사(실명 변조 시 출력 바이트 동일) ③ 카나리아·경로·IPv4/축약 IPv6·한글 조사 결합(`Project에서`)·PNG 메타 청크 스캔 |
+| 원자적 승격 | 검증 `PASS` 시에만 임시 디렉터리에서 `dist/public/`으로 원자적 rename 및 `VERIFIED.json` 생성 |
+
+웹에 배포할 때는 `VERIFIED.json`이 `"result": "PASS"`인 `AIYEAR_HOME/dist/public/` 폴더만 별도 정적 호스팅 저장소나 Cloudflare Pages·GitHub Pages에 올리세요. `dist/private/`와 `shards/`는 커밋하지 마세요.
+
+## 확인한 범위
+
+- **자동 회귀 테스트 21종** ([tests/test_pitfalls.py](tests/test_pitfalls.py)): 공유 SQLite 용량 팬아웃, live WAL 스냅샷, 홈 폴더 프로젝트 배제, 단일 시간대 경계, `Available skills` 오탐 차단, 누적 카운터 리셋·이월 격리, fork 중복 제거, WSL 경로 정규화, 한글 조사 결합 누출, 축약 IPv6, 일반어 프로젝트명, ARN/사내 모델 필터, 비간섭·고정 폭 블러, 공식 수치 비중첩 가드, 오프라인 재키잉, 저장소 외부 격리, `innerHTML` 0건 린트, 달력 `startDow`·분위수 구간, `VERIFIED.json` 비노출, 확장 AI 하네스 흔적 탐지 및 금지 경로(`.ssh`/`.aws`/`.env`) 하드 차단을 통과했습니다.
+- **렌더링·실데이터 확인**: Windows Python 3.13 환경에서 합성 데모와 로컬 5개 하네스 실데이터 빌드를 실행해 시스템 Chrome CLI 1600×2000 PNG 생성(메타 청크 0건)과 Playwright 16개 조합(1440/390 × Paper/Ink × ko/en, 콘솔 오류·외부 요청·가로 넘침 0건)을 확인했습니다.
+- **아직 확인하지 않은 범위**: macOS·Linux 실기 환경과 CI 워크플로의 원격 실행은 아직 수행하지 않았습니다. SSH 원격 자동 수집, 선언형 `.toml` 어댑터, 웹 Export ZIP 임포트는 2차 범위입니다.
+
+## 라이선스
+
+[MIT 라이선스](LICENSE)로 배포합니다.
+
+## 문서
+
+[AGENTS.md](AGENTS.md) · [SECURITY.md](SECURITY.md) · [수집 가이드](docs/COLLECTION.md) · [프라이버시 아키텍처](docs/PRIVACY.md) · [알려진 함정 14선](docs/PITFALLS.md) · [지표 정의](contracts/metrics.md) · [예시 설정](aiyear.example.toml)

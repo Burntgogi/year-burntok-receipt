@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aiyear"
+version = "0.1.0"
+description = "Compile distributed personal AI agent logs into reproducible private & leak-proof public annual infographics."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+  "tzdata>=2024.1; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+png = [
+  "playwright>=1.45",
+]
+
+[project.scripts]
+aiyear = "aiyear.cli:main"
+burntok = "aiyear.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Burntgogi/year-burntok-receipt"
+Repository = "https://github.com/Burntgogi/year-burntok-receipt"
+Issues = "https://github.com/Burntgogi/year-burntok-receipt/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+aiyear = [
+  "render/templates/*.html",
+  "render/templates/*.js",
+  "render/templates/fonts/*",
+  "data/*.toml",
+  "data/*.json",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

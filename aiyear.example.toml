@@ -1,0 +1,43 @@
+# Example aiyear configuration (optional: omit for zero-config auto-discovery)
+year = 2026
+timezone = "Asia/Seoul"
+
+# discovery = "auto" | "augment" | "only"
+# - auto: discover local/WSL harnesses automatically
+# - augment: combine your explicit list with additional discovered candidates
+# - only: strictly scan only what is listed here
+discovery = "augment"
+
+[profile]
+display_name = "Developer"
+handle = "@developer"
+tagline = "Annual AI workflow ledger"
+
+[harnesses]
+include = ["codex", "claude_code", "opencode", "cursor", "gemini_cli"]
+exclude = []
+
+# Optional explicit extra paths (for non-standard log locations)
+[paths]
+# codex = ["/custom/path/.codex/sessions"]
+
+# Optional approved remote hosts (Phase 2 SSH acceleration; never scanned without explicit approval)
+# [[remotes]]
+# alias = "my-dev-box"
+# kind = "ssh"
+# enabled = false
+# with_labels = false
+
+# Optional official web dashboard snapshots (never silently summed unless covers are provably disjoint)
+# [[official]]
+# id = "codex-web-primary"
+# provider = "openai"
+# harness = "codex"
+# metric = "total_tokens"
+# value = 1230000000
+# display = "1.23B"
+# precision = "rounded"
+# unit_step = 10000000
+# covers_harnesses = ["codex"]
+# disjoint_from_local = false
+# as_of = "2026-12-15"

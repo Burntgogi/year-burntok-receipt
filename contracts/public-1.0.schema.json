@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "aiyear.public/1.0 Allowlist Projection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "edition",
+    "year",
+    "timezone",
+    "as_of",
+    "profile",
+    "hero",
+    "summary",
+    "daily",
+    "monthly",
+    "weekdays",
+    "hourly",
+    "harnesses",
+    "models",
+    "skills",
+    "projects",
+    "speed_modes",
+    "coverage"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "aiyear.public/1.0"
+    },
+    "edition": {
+      "const": "public"
+    },
+    "year": {
+      "type": "integer",
+      "minimum": 2020,
+      "maximum": 2100
+    },
+    "timezone": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "as_of": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "display_name",
+        "handle",
+        "tagline"
+      ],
+      "properties": {
+        "display_name": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "handle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 80
+        }
+      }
+    },
+    "hero": {
+      "type": "object"
+    },
+    "summary": {
+      "type": "object"
+    },
+    "daily": {
+      "type": "array"
+    },
+    "monthly": {
+      "type": "array"
+    },
+    "weekdays": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7
+    },
+    "hourly": {
+      "type": "array",
+      "minItems": 24,
+      "maxItems": 24
+    },
+    "harnesses": {
+      "type": "array"
+    },
+    "models": {
+      "type": "array"
+    },
+    "skills": {
+      "type": "array"
+    },
+    "projects": {
+      "type": "array",
+      "maxItems": 10
+    },
+    "speed_modes": {
+      "type": "object"
+    },
+    "coverage": {
+      "type": "object"
+    },
+    "models_meta": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "integer",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "skills_meta": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "integer",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "speed_modes_sessions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "integer",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "records": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "integer",
+          "number",
+          "boolean"
+        ]
+      }
+    }
+  }
+}

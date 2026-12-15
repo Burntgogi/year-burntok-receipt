@@ -1,0 +1,17 @@
+# Secondary safety net (primary workspace lives OUTSIDE the repo in AIYEAR_HOME)
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+workspace/
+*.PRIVATE.*
+*.private.*
+*.shard.ndjson.gz
+*.identity.json
+root.key
+.DS_Store
+Thumbs.db

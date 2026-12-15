@@ -1,0 +1,6 @@
+---
+description: aiyear agent execution contract
+alwaysApply: true
+---
+Follow `AGENTS.md` in the repository root as the single source of truth.
+Never read raw session transcripts or private identity files; drive the workflow strictly via the `aiyear` CLI.

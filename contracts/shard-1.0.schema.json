@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "aiyear.shard/1.0 NDJSON record",
+  "description": "Zero-transcript streaming event shard record contract. One JSON object per line.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "schema", "shard_id", "host_ref", "harness", "adapter_ver", "origin", "salt_scope", "collected_utc"],
+      "properties": {
+        "type": { "const": "header" },
+        "schema": { "const": "aiyear.shard/1.0" },
+        "shard_id": { "type": "string", "minLength": 4 },
+        "host_ref": { "type": "string", "pattern": "^H-[a-f0-9]{8,16}$" },
+        "harness": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "adapter_ver": { "type": "string" },
+        "origin": { "enum": ["builtin", "manifest"] },
+        "salt_scope": { "enum": ["workspace", "ephemeral"] },
+        "collected_utc": { "type": "string" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source_id", "bytes", "files_seen", "files_parsed", "parse_errors"],
+      "properties": {
+        "type": { "const": "source" },
+        "source_id": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "files_seen": { "type": "integer", "minimum": 0 },
+        "files_parsed": { "type": "integer", "minimum": 0 },
+        "parse_errors": { "type": "integer", "minimum": 0 },
+        "unknown_fields": { "type": "object" },
+        "evidence_state": { "enum": ["installed", "configured", "observed", "collected", "excluded", "unreachable", "unsupported"] }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "session_uid", "project_key", "source_id", "first_t", "last_t"],
+      "properties": {
+        "type": { "const": "session" },
+        "session_uid": { "type": "string" },
+        "project_key": { "type": ["string", "null"] },
+        "source_id": { "type": "string" },
+        "first_t": { "type": "string" },
+        "last_t": { "type": "string" },
+        "parent_uid": { "type": ["string", "null"] },
+        "is_subagent": { "type": "boolean" },
+        "service_tier": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "k", "dedup", "session_uid", "t", "d", "tok_mode"],
+      "properties": {
+        "type": { "const": "usage" },
+        "k": { "type": "string" },
+        "dedup": { "enum": ["strong", "weak"] },
+        "session_uid": { "type": "string" },
+        "t": { "type": "string" },
+        "model_raw": { "type": ["string", "null"] },
+        "d": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["in", "out", "cache_r", "cache_w", "reason"],
+          "properties": {
+            "in": { "type": "integer", "minimum": 0 },
+            "out": { "type": "integer", "minimum": 0 },
+            "cache_r": { "type": "integer", "minimum": 0 },
+            "cache_w": { "type": "integer", "minimum": 0 },
+            "reason": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "tok_incl": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cache_in_input": { "type": "boolean" },
+            "reason_in_output": { "type": "boolean" }
+          }
+        },
+        "tok_mode": { "enum": ["delta", "cumulative"] },
+        "cum": { "type": ["integer", "null"] },
+        "reset": { "type": "boolean" },
+        "counter_scope": { "type": ["string", "null"] },
+        "service_tier": { "type": ["string", "null"] }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "k", "session_uid", "t", "kind"],
+      "properties": {
+        "type": { "const": "act" },
+        "k": { "type": "string" },
+        "session_uid": { "type": "string" },
+        "t": { "type": "string" },
+        "kind": { "enum": ["prompt", "tool", "skill", "compact", "fast_mode"] },
+        "name": { "type": ["string", "null"], "maxLength": 80 }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "t0", "span", "d", "precision"],
+      "properties": {
+        "type": { "const": "agg" },
+        "t0": { "type": "string" },
+        "span": { "enum": ["15m", "day", "month", "total"] },
+        "model_raw": { "type": ["string", "null"] },
+        "d": { "type": "object" },
+        "precision": { "enum": ["exact", "rounded"] }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "counts", "body_sha256"],
+      "properties": {
+        "type": { "const": "trailer" },
+        "counts": { "type": "object" },
+        "body_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    }
+  ]
+}

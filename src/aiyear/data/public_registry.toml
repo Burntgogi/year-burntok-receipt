@@ -1,0 +1,117 @@
+# Public Registry for Harnesses and Model Normalization Grammar
+# No year-specific or vendor-specific snapshot model lists are hardcoded here.
+# Observed models from a user's own logs pass automatically when they match
+# known vendor prefixes + standard public vocabulary/version tokens, while
+# internal corporate deployments, Bedrock account IDs, and unknown private strings
+# are redacted to OTHER-MODEL-01..n (and can be explicitly approved via aiyear.toml).
+
+[harnesses]
+allowed = [
+  "codex",
+  "claude_code",
+  "opencode",
+  "cursor",
+  "gemini_cli",
+  "antigravity",
+  "dsh",
+  "omp",
+  "pi",
+  "vibe",
+  "aider",
+  "continue",
+  "windsurf",
+  "cline",
+  "roo_code",
+  "chatgpt_web",
+  "claude_web",
+]
+
+[harness_labels]
+codex = "Codex"
+claude_code = "Claude Code"
+opencode = "OpenCode"
+cursor = "Cursor"
+gemini_cli = "Gemini CLI"
+antigravity = "Antigravity"
+dsh = "DSH"
+omp = "OMP"
+pi = "Pi"
+vibe = "Vibe"
+aider = "Aider"
+continue = "Continue"
+windsurf = "Windsurf"
+cline = "Cline"
+roo_code = "Roo Code"
+chatgpt_web = "ChatGPT Web"
+claude_web = "Claude Web"
+
+[models]
+# Intentionally empty by default: models are derived dynamically from each user's logs
+# and validated via the vendor + closed-vocabulary grammar below.
+[models.exact]
+
+[models.grammar]
+prefixes = [
+  "claude",
+  "gpt",
+  "o1",
+  "o3",
+  "o4",
+  "o5",
+  "gemini",
+  "deepseek",
+  "qwen",
+  "qwen2",
+  "qwen3",
+  "grok",
+  "glm",
+  "llama",
+  "mistral",
+  "codestral",
+  "kimi",
+  "minimax",
+]
+
+allowed_tokens = [
+  "opus",
+  "sonnet",
+  "haiku",
+  "codex",
+  "mini",
+  "nano",
+  "micro",
+  "turbo",
+  "flash",
+  "lite",
+  "pro",
+  "ultra",
+  "max",
+  "high",
+  "low",
+  "fast",
+  "thinking",
+  "reasoner",
+  "reasoning",
+  "coder",
+  "code",
+  "chat",
+  "instruct",
+  "preview",
+  "latest",
+  "exp",
+  "beta",
+  "alpha",
+  "plus",
+  "heavy",
+  "small",
+  "medium",
+  "large",
+  "r1",
+  "r2",
+  "v2",
+  "v3",
+  "v4",
+  "k2",
+  "m2",
+  "4o",
+]

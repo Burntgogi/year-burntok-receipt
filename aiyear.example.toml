@@ -17,9 +17,12 @@ tagline = "Annual AI workflow ledger"
 include = ["codex", "claude_code", "opencode", "cursor", "gemini_cli"]
 exclude = []
 
-# Optional explicit extra paths (for non-standard log locations)
+# Optional explicit extra paths (for cold storage, moved archives, or non-standard log locations).
+# Note: direct-child ~/.codex-* / ~/.codex_* multi-account profiles are auto-discovered by default
+# (pass --no-sibling-profiles to exclude). Never pass a drive root or home root here.
 [paths]
-# codex = ["/custom/path/.codex/sessions"]
+# codex = ["H:/Harness-Sessions/Codex", "/mnt/archive/CodexColdStorage"]
+# claude_code = ["/custom/claude-config/projects"]
 
 # Optional approved remote hosts (Phase 2 SSH acceleration; never scanned without explicit approval)
 # [[remotes]]

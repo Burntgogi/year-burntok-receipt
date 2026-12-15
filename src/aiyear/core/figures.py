@@ -83,6 +83,7 @@ def reconcile_hero_tokens(
         if fig.precision == "rounded":
             any_rounded = True
         local_for_covered = sum(local_by_harness.get(h, 0) for h in fig.covers)
+        coverage_ratio = round(local_for_covered / fig.value, 4) if fig.value > 0 else None
         juxtaposed.append(
             {
                 "id": snap.id,
@@ -94,6 +95,7 @@ def reconcile_hero_tokens(
                 "hi": fig.hi,
                 "covers": sorted(fig.covers),
                 "local_cross_check": local_for_covered,
+                "coverage_ratio": coverage_ratio,
                 "disjoint_from_local": snap.disjoint_from_local,
                 "as_of": snap.as_of,
             }

@@ -10,7 +10,7 @@
   <a href="#지원-하네스와-작동-원칙"><img src="https://img.shields.io/badge/harnesses-6_built--in-2f80ed" alt="내장 하네스 6종"></a>
   <a href="#결과-예시"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="산출물: 인터랙티브 웹앱 + 4:5 포스터"></a>
   <a href="#공개-안전성과-검증"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="3중 공개 검증 게이트"></a>
-  <a href="#확인한-범위"><img src="https://img.shields.io/badge/tests-27_passed-3aa675" alt="회귀 테스트 27종 통과"></a>
+  <a href="#확인한-범위"><img src="https://img.shields.io/badge/tests-33_passed-3aa675" alt="회귀 테스트 33종 통과"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-3aa675" alt="라이선스: Apache-2.0"></a>
 </p>
 
@@ -107,6 +107,10 @@ burntok demo --out ./demo-out
 # 3. 자동 탐지 후 2026년 개인판 + 공개판 동시 빌드
 burntok discover --year 2026
 burntok run --year 2026 --yes
+
+# 4. 콜드스토리지·분리 보관 로그가 있다면 --extra-root로 보강 (반복 가능)
+burntok run --year 2026 --extra-root codex=/path/to/CodexColdStorage --yes
+# 다계정 형제 프로필(~/.codex-*) 자동 포함을 끄려면 --no-sibling-profiles 추가
 ```
 
 결과물은 저장소 **바깥**의 `AIYEAR_HOME`(기본 `~/.aiyear/<연도>/`, 권한 `0700`)에 생성됩니다.
@@ -133,6 +137,10 @@ tagline = "Annual AI workflow ledger"
 include = ["codex", "claude_code", "opencode", "gemini_cli"]
 exclude = []
 
+[paths]
+# 콜드스토리지·이동 보관 로그 경로 (드라이브 루트·홈 루트 자체는 차단)
+# codex = ["H:/Harness-Sessions/Codex", "/mnt/archive/CodexColdStorage"]
+
 [public]
 # 표준 문법 밖의 신규 공개 모델명을 수동 허용할 때만 추가
 allow_models = []
@@ -154,13 +162,14 @@ allow_models = []
 
 </details>
 
-### 여러 대 PC 합산 (오프라인 임포트)
+### 여러 대 PC 합산 (오프라인 임포트) 및 누락 보강
 
 추가 머신의 로그 원문을 복사하지 않고, 원문 0바이트 샤드만 추출해 메인 머신으로 가져옵니다.
 
 ```bash
-# 추가 머신에서 실행 (원문·경로 0바이트, 표준 라이브러리만 사용)
+# 추가 머신에서 실행 (원문·경로 0바이트, --config / --extra-root 지원)
 python -m aiyear.probe --offline --year 2026 --out ./aiyear-export/
+python -m aiyear.probe --offline --year 2026 --extra-root codex=/path/to/CodexColdStorage --out ./aiyear-export/
 
 # 프로젝트 이름조차 내보내지 않으려면 --no-identity 추가
 python -m aiyear.probe --offline --year 2026 --out ./aiyear-export/ --no-identity
@@ -170,12 +179,14 @@ aiyear import ./aiyear-export/ --year 2026
 aiyear run --year 2026 --yes
 ```
 
+> **집계 한계와 사용자 보정 안내**: 모든 수치는 **수집된 로컬 및 가져온 로그 기준**입니다. 삭제·회전된 초기 로그, 미연결 기기, 웹·클라우드 실행분은 자동으로 복원할 수 없으므로 결과물 각주에 제외 사실을 명시합니다. 빠진 기록이 있다면 `--extra-root` / `aiyear.toml [paths]`(콜드스토리지), 오프라인 `probe`+`import`(다른 기기), `[[official]]`(공식 웹 대시보드 대조)로 직접 보강하세요. 단, 여러 머신의 로그를 한곳에 모아 둔 콜드스토리지와 그 머신들의 개별 오프라인 임포트분을 동시에 합치면 호스트 간 중복 제거가 제한되므로 한쪽만 포함하세요.
+
 ## 지원 하네스와 작동 원칙
 
 | 하네스 | 기본 탐지 경로 (+ WSL 파일시스템) | 수집 형식 |
 | --- | --- | --- |
-| `codex` | `~/.codex/sessions`, `archived_sessions` (`$CODEX_HOME`) | `.jsonl` · `.jsonl.zst` · `.zst` (`session_meta`, `token_count`, 도구 호출) |
-| `claude_code` | `~/.claude/projects` | JSONL (`user`, `assistant` usage, 구조화 `tool_use`/`Skill`) |
+| `codex` | `~/.codex/{sessions,archived_sessions}`, `$CODEX_HOME`, 다계정 형제 프로필 `~/.codex-*` (`--no-sibling-profiles`로 해제) | `.jsonl` · `.jsonl.zst` · `.zst` (`session_meta`, `token_count`, 도구 호출) |
+| `claude_code` | `~/.claude/projects`, `$CLAUDE_CONFIG_DIR/projects` | JSONL (`user`, `assistant` usage, 구조화 `tool_use`/`Skill`) |
 | `opencode` | `~/.local/share/opencode` | SQLite(`opencode.db`, Online Backup API) + 레거시 JSON |
 | `gemini_cli` | `~/.gemini/tmp/**/chats` | 세션 JSON (`messages[]`, `tokens`, `toolCalls`) |
 | `cursor` | `~/.cursor`, `%APPDATA%/Cursor` | 에이전트 트랜스크립트 JSONL |
@@ -200,9 +211,9 @@ aiyear run --year 2026 --yes
 
 ## 확인한 범위
 
-- **자동 회귀 테스트 27종** ([tests/test_pitfalls.py](tests/test_pitfalls.py)): 공유 SQLite 용량 팬아웃, live WAL 스냅샷, 홈 폴더 프로젝트 배제, 단일 시간대 경계, `Available skills` 오탐 차단, 누적 카운터 리셋·이월 격리, fork·형제(서브에이전트) 중복 제거, 키 독립적 동점 정렬, 연도 경계 누적 이월 차단, 구 Codex 샤드 혼용 차단, `.zst`·`archived_sessions` 수집 및 디코더 부재 시 `PARTIAL`, WSL 경로 정규화, 한글 조사 결합 누출, 축약 IPv6, 일반어 프로젝트명, 공급자별 모델 문법·계정 ID 우회 차단·`verify.py` 모델 슬롯 독립 검증, 비간섭·고정 폭 블러, 공식 수치 비중첩 가드, 오프라인 재키잉, 저장소 외부 격리, `innerHTML` 0건 린트, 달력 `startDow`·분위수 구간, `VERIFIED.json` 비노출, 확장 AI 하네스 흔적 탐지 및 금지 경로(`.ssh`/`.aws`/`.env`) 하드 차단을 통과했습니다.
-- **렌더링·실데이터 확인**: Windows Python 3.13 환경에서 합성 데모와 로컬 5개 하네스 실데이터 빌드를 실행해 시스템 Chrome CLI 1600×2000 PNG 생성(메타 청크 0건)과 Playwright 16개 조합(1440/390 × Paper/Ink × ko/en, 콘솔 오류·외부 요청·가로 넘침 0건)을 확인했습니다.
-- **아직 확인하지 않은 범위**: macOS·Linux 실기 환경과 CI 워크플로의 원격 실행은 아직 수행하지 않았습니다. SSH 원격 자동 수집, 선언형 `.toml` 어댑터, 웹 Export ZIP 임포트는 2차 범위입니다.
+- **자동 회귀 테스트 33종** ([tests/test_pitfalls.py](tests/test_pitfalls.py)): 공유 SQLite 용량 팬아웃, live WAL 스냅샷, 홈 폴더 프로젝트 배제, 단일 시간대 경계, `Available skills` 오탐 차단, 누적 카운터 리셋·이월 격리, fork·형제(서브에이전트) 중복 제거, 키 독립적 동점 정렬, 연도 경계 누적 이월 차단, 구 Codex 샤드 혼용 차단, `.zst`·`archived_sessions` 수집 및 디코더 부재 시 `PARTIAL`, WSL 경로 정규화, 한글 조사 결합 누출, 축약 IPv6, 일반어 프로젝트명, 공급자별 모델 문법·계정 ID 우회 차단·`verify.py` 모델 슬롯 독립 검증, 비간섭·고정 폭 블러, 공식 수치 비중첩 가드, 오프라인 재키잉, 저장소 외부 격리, `innerHTML` 0건 린트, 달력 `startDow`·분위수 구간, `VERIFIED.json` 비노출, 확장 AI 하네스 흔적 탐지 및 금지 경로(`.ssh`/`.aws`/`.env`) 하드 차단, `~/.codex-*` 다계정 형제 프로필 탐지·옵트아웃, `$CLAUDE_CONFIG_DIR` 탐지, `--extra-root` 누락 `PARTIAL`·드라이브/홈 루트/심링크·재귀 금지 경로 차단, 오프라인 `probe --config`/`--extra-root`, `discover` `next_command` 플래그 보존, 하네스별 최초 관측일·미관측 월·공식 회수율·한계 각주 검증을 통과했습니다.
+- **렌더링·실데이터·CI 확인**: GitHub Actions 매트릭스(`ubuntu`/`macos`/`windows` × Python 3.11/3.13) 6/6 통과, 로컬 다중 PC 실측 검증(Codex v0.1.1 정확도 99.96%), 합성 데모 1600×2000 PNG(메타 청크 0건)와 Playwright 16개 조합(1440/390 × Paper/Ink × ko/en, 콘솔 오류·외부 요청·가로 넘침 0건)을 확인했습니다.
+- **아직 확인하지 않은 범위**: SSH 원격 자동 수집, 선언형 `.toml` 어댑터, 웹 Export ZIP 임포트, 호스트 간 교차 중복 제거(오프라인 임포트)는 차기 범위입니다.
 
 ## 라이선스
 

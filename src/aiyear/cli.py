@@ -128,44 +128,104 @@ def cmd_demo(args: argparse.Namespace) -> int:
     return code
 
 
+def _quote_cli_arg(val: str) -> str:
+    if any(ch.isspace() for ch in val) or any(ch in val for ch in ('"', "'")):
+        return json.dumps(val, ensure_ascii=False)
+    return val
+
+
+def _build_run_next_command(args: argparse.Namespace, year: int) -> str:
+    parts = ["aiyear", "run", "--year", str(year)]
+    if getattr(args, "config", None):
+        parts.extend(["--config", _quote_cli_arg(str(args.config))])
+    for er in getattr(args, "extra_root", None) or []:
+        parts.extend(["--extra-root", _quote_cli_arg(str(er))])
+    if getattr(args, "no_sibling_profiles", False):
+        parts.append("--no-sibling-profiles")
+    if getattr(args, "no_wsl", False):
+        parts.append("--no-wsl")
+    if getattr(args, "no_remote_enum", False):
+        parts.append("--no-remote-enum")
+    parts.extend(["--yes", "--json"])
+    return " ".join(parts)
+
+
 def cmd_discover(args: argparse.Namespace) -> int:
     try:
         ws = resolve_workspace_home(args.year, args.home, allow_in_repo=args.allow_in_repo)
-    except WorkspaceSecurityError as exc:
+        cfg = AiyearConfig.load(Path(args.config) if args.config else None, year_override=args.year, tz_override=args.timezone)
+        cfg.add_extra_roots(getattr(args, "extra_root", None))
+    except (WorkspaceSecurityError, OSError, ValueError) as exc:
         _emit({"status": "BLOCKED", "error": str(exc)}, args.json)
         return EXIT_BLOCKED
 
-    cfg = AiyearConfig.load(Path(args.config) if args.config else None, year_override=args.year, tz_override=args.timezone)
-    plan = build_collection_plan(cfg, include_wsl=not args.no_wsl, include_remote_enum=not args.no_remote_enum)
+    plan = build_collection_plan(
+        cfg,
+        include_wsl=not args.no_wsl,
+        include_remote_enum=not args.no_remote_enum,
+        include_sibling_profiles=not getattr(args, "no_sibling_profiles", False),
+    )
     save_json_atomic(ws / "plan.json", plan, private=True)
 
     sm = StateMachine(ws)
-    redacted_harnesses = [
-        {"harness": h["harness"], "evidence_state": h["evidence_state"], "source_kinds": h["source_kinds"]}
-        for h in plan["harnesses"]
-    ]
+    redacted_harnesses = []
+    for h in plan["harnesses"]:
+        item: dict[str, Any] = {
+            "harness": h["harness"],
+            "evidence_state": h["evidence_state"],
+            "source_kinds": h["source_kinds"],
+        }
+        if h.get("sibling_profiles_count"):
+            item["sibling_profiles_count"] = int(h["sibling_profiles_count"])
+        if h.get("sibling_profiles_skipped"):
+            item["sibling_profiles_skipped"] = int(h["sibling_profiles_skipped"])
+        redacted_harnesses.append(item)
+
     remotes_count = len(plan["remotes"])
-    next_cmd = f"aiyear run --year {cfg.year} --yes --json"
+    missing_extra = list(plan.get("missing_extra_paths", []))
+    blocked_extra = list(plan.get("blocked_extra_roots", []))
+    warnings: list[str] = []
+    if missing_extra:
+        warnings.append(f"missing_extra_root: {len(missing_extra)} configured path(s) not found")
+    if blocked_extra:
+        warnings.append(f"blocked_extra_root: {len(blocked_extra)} configured path(s) blocked by safety guard")
+
+    exit_code = EXIT_PARTIAL if (missing_extra or blocked_extra) else EXIT_PASS
+    status_str = status_label_for_exit(exit_code)
+    next_cmd = _build_run_next_command(args, cfg.year)
     sm.update(
         stage="discover",
-        status="PASS",
-        exit_code=EXIT_PASS,
+        status=status_str,
+        exit_code=exit_code,
         next_action="run",
         next_command=next_cmd,
-        summary={"harnesses": redacted_harnesses, "remote_candidates_count": remotes_count},
+        warnings=warnings,
+        summary={
+            "harnesses": redacted_harnesses,
+            "remote_candidates_count": remotes_count,
+            "missing_extra_paths_count": len(missing_extra),
+            "blocked_extra_roots_count": len(blocked_extra),
+        },
     )
     payload = {
-        "status": "PASS",
+        "status": status_str,
+        "exit_code": exit_code,
         "year": cfg.year,
         "timezone": cfg.timezone,
         "discovery_mode": cfg.discovery,
         "harnesses": redacted_harnesses,
         "remote_candidates_count": remotes_count,
-        "note": "Remote candidates were enumerated without connecting. Use offline probe/import for additional machines.",
+        "missing_extra_paths_count": len(missing_extra),
+        "blocked_extra_roots_count": len(blocked_extra),
+        "warnings": warnings,
+        "note": (
+            "Collected locally only. Deleted logs, unlinked machines, and web/cloud runs are excluded unless "
+            "supplemented via --extra-root / aiyear.toml [paths], offline probe+import, or [[official]] snapshots."
+        ),
         "next_command": next_cmd,
     }
     _emit(payload, args.json)
-    return EXIT_PASS
+    return exit_code
 
 
 def cmd_import(args: argparse.Namespace) -> int:
@@ -185,14 +245,20 @@ def cmd_run(args: argparse.Namespace) -> int:
     try:
         ws = resolve_workspace_home(args.year, args.home, allow_in_repo=args.allow_in_repo)
         cfg = AiyearConfig.load(Path(args.config) if args.config else None, year_override=args.year, tz_override=args.timezone)
+        cfg.add_extra_roots(getattr(args, "extra_root", None))
         load_zoneinfo(cfg.timezone)
         keyring = KeyRing.load_or_create(ws)
-    except (WorkspaceSecurityError, RuntimeError, ValueError) as exc:
+    except (WorkspaceSecurityError, RuntimeError, OSError, ValueError) as exc:
         _emit({"status": "BLOCKED", "error": str(exc)}, args.json)
         return EXIT_BLOCKED
 
     sm = StateMachine(ws)
-    plan = build_collection_plan(cfg, include_wsl=not args.no_wsl, include_remote_enum=not args.no_remote_enum)
+    plan = build_collection_plan(
+        cfg,
+        include_wsl=not args.no_wsl,
+        include_remote_enum=not args.no_remote_enum,
+        include_sibling_profiles=not getattr(args, "no_sibling_profiles", False),
+    )
     save_json_atomic(ws / "plan.json", plan, private=True)
 
     # Collect local/WSL shards unless --skip-collect
@@ -281,6 +347,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     unsupported = [h["harness"] for h in plan["harnesses"] if h["evidence_state"] == "unsupported"]
     if unsupported:
         warnings.append(f"detected_uncollected_harnesses: {', '.join(unsupported)}")
+    missing_extra = list(plan.get("missing_extra_paths", []))
+    blocked_extra = list(plan.get("blocked_extra_roots", []))
+    if missing_extra:
+        warnings.append(f"missing_extra_root: {len(missing_extra)} configured path(s) not found")
+    if blocked_extra:
+        warnings.append(f"blocked_extra_root: {len(blocked_extra)} configured path(s) blocked by safety guard")
 
     if build_res["result"] != "PASS":
         sm.update(
@@ -303,8 +375,45 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     png_missing = render_png and (build_res["public_render"].get("poster_png") is None)
     source_warnings = list(canonical.get("coverage", {}).get("source_warnings", []))
-    exit_code = EXIT_PARTIAL if (png_missing or unsupported or source_warnings) else EXIT_PASS
+    exit_code = (
+        EXIT_PARTIAL
+        if (png_missing or unsupported or source_warnings or missing_extra or blocked_extra)
+        else EXIT_PASS
+    )
     status_str = status_label_for_exit(exit_code)
+
+    sibling_included = sum(int(h.get("sibling_profiles_count", 0)) for h in plan.get("harnesses", []))
+    sibling_skipped = sum(int(h.get("sibling_profiles_skipped", 0)) for h in plan.get("harnesses", []))
+    official_cross_check = [
+        {
+            "id": o["id"],
+            "provider": o["provider"],
+            "covers": o["covers"],
+            "local_cross_check": o["local_cross_check"],
+            "official_value": o["value"],
+            "coverage_ratio": o.get("coverage_ratio"),
+        }
+        for o in canonical.get("hero", {}).get("juxtaposed_official", [])
+    ]
+    coverage_diagnostics = {
+        "earliest_observed_by_harness": canonical.get("coverage", {}).get("earliest_observed_by_harness", {}),
+        "unobserved_months": canonical.get("coverage", {}).get("unobserved_months", []),
+        "sibling_profiles_included": sibling_included,
+        "sibling_profiles_skipped": sibling_skipped,
+        "missing_extra_paths_count": len(missing_extra),
+        "blocked_extra_roots_count": len(blocked_extra),
+        "official_cross_check": official_cross_check,
+        "scope_notice": (
+            "Measured from collected local and imported logs only. Deleted/rotated logs, unlinked machines, "
+            "and web/cloud runs are excluded."
+        ),
+        "supplement_hints": [
+            "Cold storage / moved archives: pass --extra-root codex=<path> or set [paths] in aiyear.toml",
+            "Other machines: run `python -m aiyear.probe --offline --year <Y> [--extra-root ...] --out ./export/` then `aiyear import ./export/`",
+            "Official web dashboards: add [[official]] snapshots in aiyear.toml for transparent side-by-side cross-check",
+            "Multi-account Codex profiles (~/.codex-*): auto-included by default; pass --no-sibling-profiles to exclude",
+        ],
+    }
 
     redacted_summary = {
         "year": cfg.year,
@@ -318,6 +427,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "longest_streak": canonical["summary"]["longest_streak"],
         "observed_harnesses": canonical["summary"]["observed_harnesses"],
         "total_projects": canonical["summary"]["total_projects"],
+        "coverage_diagnostics": coverage_diagnostics,
         "png_engine": build_res["public_render"].get("png_engine"),
         "public_promoted": True,
         "public_dir": build_res["public_dir"],
@@ -422,6 +532,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_disc = sub.add_parser("discover", help="Enumerate local/WSL harnesses and remote candidates without connecting")
     add_common(p_disc)
     p_disc.add_argument("--config", type=str, default=None)
+    p_disc.add_argument(
+        "--extra-root",
+        action="append",
+        default=[],
+        metavar="HARNESS=PATH",
+        help="Additional log root (repeatable), e.g. codex=H:/ColdStorage/Codex",
+    )
+    p_disc.add_argument("--no-sibling-profiles", action="store_true", help="Do not auto-include ~/.codex-* sibling profiles")
     p_disc.add_argument("--no-wsl", action="store_true")
     p_disc.add_argument("--no-remote-enum", action="store_true")
     p_disc.set_defaults(func=cmd_discover)
@@ -434,6 +552,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_run = sub.add_parser("run", help="Run full pipeline: discover -> collect -> reconcile -> dual build -> verify")
     add_common(p_run)
     p_run.add_argument("--config", type=str, default=None)
+    p_run.add_argument(
+        "--extra-root",
+        action="append",
+        default=[],
+        metavar="HARNESS=PATH",
+        help="Additional log root (repeatable), e.g. codex=H:/ColdStorage/Codex",
+    )
+    p_run.add_argument("--no-sibling-profiles", action="store_true", help="Do not auto-include ~/.codex-* sibling profiles")
     p_run.add_argument("--yes", action="store_true", help="Non-interactive mode")
     p_run.add_argument("--skip-collect", action="store_true", help="Reconcile & build using existing/imported shards")
     p_run.add_argument("--no-wsl", action="store_true")

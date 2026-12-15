@@ -38,6 +38,18 @@ class RemoteConfig:
     with_labels: bool = False
 
 
+def parse_extra_root_arg(spec: str) -> tuple[str, str]:
+    """Parse `<harness>=<path>` CLI option into normalized `(harness, path)`."""
+    if "=" not in spec:
+        raise ValueError(f"Invalid --extra-root value (expected <harness>=<path>): {spec}")
+    harness, raw_path = spec.split("=", 1)
+    h = harness.strip().lower()
+    p = raw_path.strip()
+    if not h or not p:
+        raise ValueError(f"Invalid --extra-root value (empty harness or path): {spec}")
+    return h, p
+
+
 @dataclass
 class AiyearConfig:
     year: int = 2026
@@ -125,6 +137,14 @@ class AiyearConfig:
         if tz_override:
             cfg.timezone = tz_override
         return cfg
+
+    def add_extra_roots(self, specs: list[str] | None) -> None:
+        """Append `<harness>=<path>` specs into `extra_paths` without duplicates."""
+        for spec in specs or []:
+            h, raw_path = parse_extra_root_arg(spec)
+            bucket = self.extra_paths.setdefault(h, [])
+            if raw_path not in bucket:
+                bucket.append(raw_path)
 
     def to_summary_dict(self) -> dict[str, Any]:
         return {

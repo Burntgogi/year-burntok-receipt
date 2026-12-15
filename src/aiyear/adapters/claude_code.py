@@ -15,6 +15,7 @@ from aiyear.adapters.base import (
 )
 from aiyear.core.projects import attribute_project, canonicalize_path_str
 from aiyear.crypto import KeyRing
+from aiyear.discover import safe_walk_files
 
 
 class ClaudeCodeAdapter:
@@ -36,10 +37,7 @@ class ClaudeCodeAdapter:
     ) -> AdapterResult:
         files: list[Path] = []
         for root in roots:
-            if root.is_file() and root.suffix == ".jsonl":
-                files.append(root)
-            elif root.is_dir():
-                files.extend(sorted(root.rglob("*.jsonl")))
+            files.extend(safe_walk_files(root, lambda fp: fp.suffix == ".jsonl"))
 
         deduped_files: list[Path] = []
         total_bytes = 0

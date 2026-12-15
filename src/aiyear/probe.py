@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from aiyear import EXIT_PASS, configure_stdio
+from aiyear import EXIT_FAIL, EXIT_PARTIAL, EXIT_PASS, configure_stdio
 from aiyear.adapters.antigravity import AntigravityAdapter
 from aiyear.adapters.base import AdapterResult, IdentityCollector, ShardWriter
 from aiyear.adapters.claude_code import ClaudeCodeAdapter
@@ -201,12 +201,37 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offline", action="store_true", help="Export shards with ephemeral salt for offline import")
     parser.add_argument("--year", type=int, default=2026)
     parser.add_argument("--timezone", type=str, default="Asia/Seoul")
+    parser.add_argument("--config", type=str, default=None, help="Optional aiyear.toml path (e.g., for [paths])")
+    parser.add_argument(
+        "--extra-root",
+        action="append",
+        default=[],
+        metavar="HARNESS=PATH",
+        help="Additional log root (repeatable), e.g. codex=H:/ColdStorage/Codex",
+    )
+    parser.add_argument("--no-sibling-profiles", action="store_true", help="Do not auto-include ~/.codex-* sibling profiles")
+    parser.add_argument("--no-wsl", action="store_true", help="Skip WSL filesystem discovery")
     parser.add_argument("--out", type=Path, required=True, help="Output directory for exported shards")
     parser.add_argument("--no-identity", action="store_true", help="Do not emit project basename identity file")
     args = parser.parse_args(argv)
 
-    cfg = AiyearConfig(year=args.year, timezone=args.timezone, discovery="auto")
-    plan = build_collection_plan(cfg, include_wsl=True, include_remote_enum=False)
+    try:
+        cfg = AiyearConfig.load(
+            Path(args.config) if args.config else None,
+            year_override=args.year,
+            tz_override=args.timezone,
+        )
+        cfg.add_extra_roots(args.extra_root)
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "FAIL", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return EXIT_FAIL
+
+    plan = build_collection_plan(
+        cfg,
+        include_wsl=not args.no_wsl,
+        include_remote_enum=False,
+        include_sibling_profiles=not args.no_sibling_profiles,
+    )
     keyring = KeyRing.ephemeral()
     out_dir = args.out.expanduser().resolve()
     summary = collect_from_plan(
@@ -216,8 +241,24 @@ def main(argv: list[str] | None = None) -> int:
         keyring=keyring,
         include_identity=not args.no_identity,
     )
+    missing_extra = list(plan.get("missing_extra_paths", []))
+    blocked_extra = list(plan.get("blocked_extra_roots", []))
+    adapter_warnings = [w for a in summary.get("adapters", []) for w in (a.get("warnings") or [])]
+    warnings: list[str] = list(adapter_warnings)
+    if missing_extra:
+        warnings.append(f"missing_extra_root: {len(missing_extra)} configured path(s) not found")
+    if blocked_extra:
+        warnings.append(f"blocked_extra_root: {len(blocked_extra)} configured path(s) blocked by safety guard")
+    sibling_count = sum(int(h.get("sibling_profiles_count", 0)) for h in plan.get("harnesses", []))
+    summary["sibling_profiles_included"] = sibling_count
+    summary["missing_extra_paths_count"] = len(missing_extra)
+    summary["blocked_extra_roots_count"] = len(blocked_extra)
+    summary["warnings"] = warnings
+    code = EXIT_PARTIAL if (missing_extra or blocked_extra or adapter_warnings) else EXIT_PASS
+    summary["status"] = "PARTIAL" if code == EXIT_PARTIAL else "PASS"
+    summary["exit_code"] = code
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return EXIT_PASS
+    return code
 
 
 if __name__ == "__main__":

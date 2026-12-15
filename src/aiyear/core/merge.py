@@ -461,11 +461,15 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
         return to_local_dt(utc_iso, tz).date().isoformat()
 
     harness_stats: dict[str, dict[str, int]] = {}
+    earliest_by_harness: dict[str, str] = {}
     longest_session_sec = 0
     for s in in_year_sessions_list:
         h = s["harness"]
         st = harness_stats.setdefault(h, _new_harness_stat())
         st["sessions"] += 1
+        s_day = _local_day(str(s["first_t"]))
+        if h not in earliest_by_harness or s_day < earliest_by_harness[h]:
+            earliest_by_harness[h] = s_day
         if s["is_subagent"]:
             st["subagent_sessions"] += 1
         else:
@@ -505,6 +509,9 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
         hs = harness_stats.setdefault(u.harness, _new_harness_stat())
         hs["tokens"] += u.total
         hs["events"] += 1
+        u_day = _local_day(u.t_utc)
+        if u.harness not in earliest_by_harness or u_day < earliest_by_harness[u.harness]:
+            earliest_by_harness[u.harness] = u_day
 
         mkey = u.model_raw or "unknown"
         ms = model_stats.setdefault(mkey, {"tokens": 0, "events": 0, "sessions": set()})
@@ -610,6 +617,15 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
         )
 
     cache_hit_pct = round((total_cached / total_input) * 100.0, 1) if total_input > 0 else None
+    try:
+        as_of_month = int(str(cal["as_of"]).split("-")[1])
+    except (IndexError, ValueError):
+        as_of_month = 12
+    unobserved_months = [
+        str(m["label"])
+        for m in cal["monthly"]
+        if int(m["month"]) <= as_of_month and int(m["sessions"]) == 0 and int(m["tokens"]) == 0
+    ]
 
     canonical = {
         "schema_version": "aiyear.canonical/1.0",
@@ -666,6 +682,8 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
             "dup_usage_dropped": dup_usage_dropped,
             "dup_act_dropped": dup_act_dropped,
             "bucket_15m_count": cal["bucket_15m_count"],
+            "earliest_observed_by_harness": dict(sorted(earliest_by_harness.items())),
+            "unobserved_months": unobserved_months,
             "sources": source_rows,
             "source_warnings": source_warnings,
         },

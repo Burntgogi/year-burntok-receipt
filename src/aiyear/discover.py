@@ -43,8 +43,7 @@ FORBIDDEN_DISCOVERY_SEGMENTS = frozenset(
 )
 
 
-def is_forbidden_discovery_path(path: Path) -> bool:
-    """Hard-block credential, key, browser-profile, and secret directories from discovery."""
+def _path_hits_forbidden_segment(path: Path) -> bool:
     parts = {part.lower() for part in path.parts}
     if parts & FORBIDDEN_DISCOVERY_SEGMENTS:
         return True
@@ -52,6 +51,109 @@ def is_forbidden_discovery_path(path: Path) -> bool:
     if name == ".env" or name.startswith(".env."):
         return True
     return False
+
+
+def is_forbidden_discovery_path(path: Path) -> bool:
+    """Hard-block credential, key, browser-profile, and secret directories (raw and resolved)."""
+    if _path_hits_forbidden_segment(path):
+        return True
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return True
+    return _path_hits_forbidden_segment(resolved)
+
+
+def is_unsafe_extra_root(path: Path, home: Path | None = None) -> str | None:
+    """Reject overly broad explicit roots (filesystem root or user home root itself)."""
+    try:
+        resolved = path.expanduser().resolve()
+    except OSError:
+        return "unresolvable"
+    if resolved == resolved.parent:
+        return "filesystem_root"
+    if home is not None:
+        try:
+            if resolved == home.expanduser().resolve():
+                return "home_root"
+        except OSError:
+            pass
+    return None
+
+
+def safe_walk_files(root: Path, predicate) -> list[Path]:
+    """Walk files under `root` without following directory symlinks, pruning forbidden paths."""
+    found: list[Path] = []
+    if is_forbidden_discovery_path(root):
+        return found
+    if root.is_file():
+        if predicate(root):
+            found.append(root)
+        return found
+    if not root.is_dir():
+        return found
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dp = Path(dirpath)
+        if is_forbidden_discovery_path(dp):
+            dirnames[:] = []
+            continue
+        # Prune forbidden subdirs and symlinked subdirs
+        kept: list[str] = []
+        for dn in sorted(dirnames):
+            sub = dp / dn
+            is_link = sub.is_symlink() or (hasattr(sub, "is_junction") and sub.is_junction())
+            if is_link or is_forbidden_discovery_path(sub):
+                continue
+            kept.append(dn)
+        dirnames[:] = kept
+        for fn in sorted(filenames):
+            fp = dp / fn
+            if not predicate(fp):
+                continue
+            if is_forbidden_discovery_path(fp):
+                continue
+            found.append(fp)
+    return found
+
+
+def _codex_sibling_profile_roots(home: Path, existing_bases: set[Path]) -> tuple[list[Path], int]:
+    """Find direct-child ~/.codex-* / ~/.codex_* profile dirs containing sessions or archived_sessions."""
+    roots: list[Path] = []
+    profile_count = 0
+    seen_bases = set(existing_bases)
+    try:
+        entries = sorted(home.iterdir(), key=lambda p: p.name.lower())
+    except OSError:
+        return roots, profile_count
+
+    for entry in entries:
+        low = entry.name.lower()
+        if not (low.startswith(".codex-") or low.startswith(".codex_")):
+            continue
+        if is_forbidden_discovery_path(entry):
+            continue
+        try:
+            if not entry.is_dir():
+                continue
+            resolved_base = entry.resolve()
+        except OSError:
+            continue
+        if resolved_base in seen_bases:
+            continue
+
+        sub_roots: list[Path] = []
+        for sub_name in ("sessions", "archived_sessions"):
+            sub = entry / sub_name
+            try:
+                if sub.is_dir() and not is_forbidden_discovery_path(sub):
+                    sub_roots.append(sub)
+            except OSError:
+                continue
+        if sub_roots:
+            seen_bases.add(resolved_base)
+            profile_count += 1
+            roots.extend(sub_roots)
+    return roots, profile_count
 
 
 @dataclass
@@ -78,9 +180,15 @@ def _default_harness_roots(home: Path, appdata: Path | None = None, *, use_env: 
     if codex_base != (home / ".codex"):
         codex_roots.extend([home / ".codex" / "sessions", home / ".codex" / "archived_sessions"])
 
+    claude_roots = [home / ".claude" / "projects"]
+    if use_env and os.environ.get("CLAUDE_CONFIG_DIR"):
+        claude_cfg = Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser() / "projects"
+        if claude_cfg != claude_roots[0]:
+            claude_roots.insert(0, claude_cfg)
+
     out: dict[str, list[Path]] = {
         "codex": codex_roots,
-        "claude_code": [home / ".claude" / "projects"],
+        "claude_code": claude_roots,
         "opencode": [home / ".local" / "share" / "opencode"],
         "gemini_cli": [home / ".gemini" / "tmp"],
         "cursor": [home / ".cursor"],
@@ -220,6 +328,7 @@ def build_collection_plan(
     *,
     include_wsl: bool = True,
     include_remote_enum: bool = True,
+    include_sibling_profiles: bool = True,
     home_override: Path | None = None,
 ) -> dict[str, Any]:
     """Unify explicit config and auto-discovery into a single deterministic Collection Plan."""
@@ -242,6 +351,8 @@ def build_collection_plan(
         )
 
     harnesses_plan: list[dict[str, Any]] = []
+    missing_extra_paths: list[dict[str, str]] = []
+    blocked_extra_roots: list[dict[str, str]] = []
     for h in target_harnesses:
         if h in exclude_set:
             harnesses_plan.append(
@@ -271,14 +382,29 @@ def build_collection_plan(
 
         roots: list[str] = []
         kinds: list[str] = []
+        sibling_profiles_count = 0
+        sibling_profiles_skipped = 0
 
-        # Explicit extra paths first (hard-block credential/secret dirs)
+        # Explicit extra paths first (hard-block credential/secret dirs & overly broad roots; diagnose missing paths)
         for ep in cfg.extra_paths.get(h, []):
             p = Path(ep).expanduser()
             if is_forbidden_discovery_path(p):
+                blocked_extra_roots.append({"harness": h, "reason": "forbidden_path"})
                 continue
-            if p.exists():
-                roots.append(str(p.resolve()))
+            unsafe_reason = is_unsafe_extra_root(p, home=home)
+            if unsafe_reason is not None:
+                blocked_extra_roots.append({"harness": h, "reason": unsafe_reason})
+                continue
+            try:
+                exists = p.exists()
+            except OSError:
+                exists = False
+            if not exists:
+                missing_extra_paths.append({"harness": h, "reason": "path_not_found"})
+                continue
+            rp = str(p.resolve())
+            if rp not in roots:
+                roots.append(rp)
                 kinds.append("explicit")
 
         # Local default roots (if discovery != only OR no explicit paths provided for an included harness)
@@ -292,23 +418,62 @@ def build_collection_plan(
                         roots.append(rp)
                         kinds.append("local")
 
+        # Multi-account Codex sibling profiles (~/.codex-*, ~/.codex_*) containing sessions/ or archived_sessions/
+        if h == "codex" and cfg.discovery != "only":
+            existing_codex_bases: set[Path] = set()
+            for dp in local_defaults.get("codex", []):
+                try:
+                    existing_codex_bases.add(dp.parent.resolve())
+                except OSError:
+                    pass
+            sib_roots, sib_count = _codex_sibling_profile_roots(home, existing_codex_bases)
+            if include_sibling_profiles:
+                for sr in sib_roots:
+                    rp = str(sr.resolve())
+                    if rp not in roots:
+                        roots.append(rp)
+                        kinds.append("sibling_profile")
+                sibling_profiles_count += sib_count
+            else:
+                sibling_profiles_skipped += sib_count
+
         # WSL filesystem roots
         if wsl_homes and h in local_defaults:
             for distro, w_home in wsl_homes:
                 w_defaults = _default_harness_roots(w_home, use_env=False)
                 for wp in w_defaults.get(h, []):
                     try:
-                        if wp.exists():
-                            roots.append(str(wp))
-                            kinds.append(f"wsl:{distro}")
+                        if wp.exists() and not is_forbidden_discovery_path(wp):
+                            rp = str(wp)
+                            if rp not in roots:
+                                roots.append(rp)
+                                kinds.append(f"wsl:{distro}")
                     except OSError:
                         continue
+                if h == "codex" and cfg.discovery != "only":
+                    w_bases = set()
+                    try:
+                        w_bases.add((w_home / ".codex").resolve())
+                    except OSError:
+                        pass
+                    wsib_roots, wsib_count = _codex_sibling_profile_roots(w_home, w_bases)
+                    if include_sibling_profiles:
+                        for sr in wsib_roots:
+                            rp = str(sr)
+                            if rp not in roots:
+                                roots.append(rp)
+                                kinds.append(f"wsl:{distro}:sibling_profile")
+                        sibling_profiles_count += wsib_count
+                    else:
+                        sibling_profiles_skipped += wsib_count
 
         has_bin = any(shutil.which(b) is not None for b in bins.get(h, []))
         supported = h in BUILTIN_ADAPTER_NAMES
 
         if roots:
             state = "configured" if supported else "unsupported"
+        elif any(m["harness"] == h for m in missing_extra_paths):
+            state = "unreachable"
         elif has_bin:
             state = "installed"
         elif h in include_set:
@@ -316,16 +481,19 @@ def build_collection_plan(
         else:
             continue
 
-        harnesses_plan.append(
-            {
-                "harness": h,
-                "evidence_state": state,
-                "roots": roots,
-                "source_kinds": sorted(set(kinds)),
-                "supported_builtin": supported,
-                "note": "" if supported else "Detected without built-in adapter (T1 manifest or PR required)",
-            }
-        )
+        entry_dict: dict[str, Any] = {
+            "harness": h,
+            "evidence_state": state,
+            "roots": roots,
+            "source_kinds": sorted(set(kinds)),
+            "supported_builtin": supported,
+            "note": "" if supported else "Detected without built-in adapter (T1 manifest or PR required)",
+        }
+        if sibling_profiles_count:
+            entry_dict["sibling_profiles_count"] = sibling_profiles_count
+        if sibling_profiles_skipped:
+            entry_dict["sibling_profiles_skipped"] = sibling_profiles_skipped
+        harnesses_plan.append(entry_dict)
 
     # Enumerate remote candidates (ZERO connections made)
     remotes_plan: list[dict[str, Any]] = []
@@ -362,7 +530,10 @@ def build_collection_plan(
         "timezone": cfg.timezone,
         "discovery": cfg.discovery,
         "platform": platform.system(),
+        "include_sibling_profiles": include_sibling_profiles,
         "harnesses": harnesses_plan,
+        "missing_extra_paths": missing_extra_paths,
+        "blocked_extra_roots": blocked_extra_roots,
         "remotes": remotes_plan,
         "official_snapshots": len(cfg.official),
     }

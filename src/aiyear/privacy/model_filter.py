@@ -96,12 +96,16 @@ def is_closed_vocab_public_model(
     *,
     private_tokens: set[str] | None = None,
 ) -> str | None:
-    """Return canonical public model label if allowed by exact catalog or provider-scoped grammar; else None."""
+    """Return canonical public model label if allowed by exact catalog or provider-scoped grammar; else None.
+
+    Closed-vocabulary matches consist strictly of static public registry tokens and version numbers,
+    so common-word project names (e.g. a folder named `claude` or `codex`) never cause false redaction
+    of official public models.
+    """
+    _ = private_tokens
     if not norm or norm == "unknown":
         return None
     if "--" in norm or ".." in norm:
-        return None
-    if private_tokens and _collides_with_private_tokens(norm, private_tokens):
         return None
 
     exact: dict[str, str] = registry.get("models", {}).get("exact", {})

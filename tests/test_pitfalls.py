@@ -721,6 +721,10 @@ def test_26_provider_scoped_model_filter_and_account_id_hardening(tmp_path: Path
     for m in reported_public:
         assert is_closed_vocab_public_model(m, reg) == m, f"Expected public pass: {m}"
 
+    # Common-word project names (e.g. "claude", "codex", "astra") must not falsely redact closed-vocab public models
+    assert is_closed_vocab_public_model("claude-opus-5-5", reg, private_tokens={"claude", "opus"}) == "claude-opus-5-5"
+    assert is_closed_vocab_public_model("gpt-6.3-astra", reg, private_tokens={"astra", "codex"}) == "gpt-6.3-astra"
+
     blocked = [
         "gpt-v123456789012",
         "gpt-6.123456789012",
@@ -767,3 +771,211 @@ def test_27_registry_files_stay_in_sync() -> None:
     c_bytes = (repo / "contracts" / "public_registry.toml").read_bytes()
     d_bytes = (repo / "src" / "aiyear" / "data" / "public_registry.toml").read_bytes()
     assert c_bytes == d_bytes
+
+
+# 28. Multi-account ~/.codex-* sibling profiles auto-discovery, opt-out, and CODEX_HOME dedup
+def test_28_codex_sibling_profiles_discovery_and_opt_out(tmp_path: Path, monkeypatch) -> None:
+    from aiyear.discover import build_collection_plan
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".codex" / "sessions").mkdir(parents=True)
+    (fake_home / ".codex-b" / "sessions").mkdir(parents=True)
+    (fake_home / ".codex-t3-secondary" / "archived_sessions").mkdir(parents=True)
+    (fake_home / ".codex-empty").mkdir(parents=True)  # no sessions/ or archived_sessions/ -> ignored
+    monkeypatch.setenv("CODEX_HOME", str(fake_home / ".codex"))
+
+    cfg = AiyearConfig(year=2026, discovery="auto")
+    plan = build_collection_plan(cfg, include_wsl=False, include_remote_enum=False, home_override=fake_home)
+    codex_entry = next(h for h in plan["harnesses"] if h["harness"] == "codex")
+    assert "sibling_profile" in codex_entry["source_kinds"]
+    assert codex_entry["sibling_profiles_count"] == 2
+    roots_norm = [Path(r).resolve() for r in codex_entry["roots"]]
+    assert (fake_home / ".codex-b" / "sessions").resolve() in roots_norm
+    assert (fake_home / ".codex-t3-secondary" / "archived_sessions").resolve() in roots_norm
+    assert all(".codex-empty" not in str(r) for r in roots_norm)
+
+    # Opt-out via include_sibling_profiles=False
+    plan_optout = build_collection_plan(
+        cfg, include_wsl=False, include_remote_enum=False, include_sibling_profiles=False, home_override=fake_home
+    )
+    codex_optout = next(h for h in plan_optout["harnesses"] if h["harness"] == "codex")
+    assert "sibling_profile" not in codex_optout["source_kinds"]
+    assert codex_optout.get("sibling_profiles_skipped") == 2
+
+
+# 29. CLAUDE_CONFIG_DIR env var discovery
+def test_29_claude_config_dir_discovery(tmp_path: Path, monkeypatch) -> None:
+    from aiyear.discover import build_collection_plan
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    custom_claude = tmp_path / "custom-claude"
+    (custom_claude / "projects").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(custom_claude))
+
+    plan = build_collection_plan(
+        AiyearConfig(year=2026, discovery="auto"), include_wsl=False, include_remote_enum=False, home_override=fake_home
+    )
+    cc = next(h for h in plan["harnesses"] if h["harness"] == "claude_code")
+    assert (custom_claude / "projects").resolve() in [Path(r).resolve() for r in cc["roots"]]
+
+
+# 30. Missing extra roots, drive/home root guard, and forbidden subdir traversal blocking
+def test_30_extra_root_diagnostics_and_traversal_guards(tmp_path: Path) -> None:
+    from aiyear.discover import build_collection_plan, safe_walk_files
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    missing_dir = tmp_path / "does-not-exist"
+    fs_root = Path(tmp_path.anchor)
+    ssh_dir = fake_home / ".ssh"
+    ssh_dir.mkdir()
+
+    cfg = AiyearConfig(year=2026, discovery="only")
+    cfg.add_extra_roots([
+        f"codex={missing_dir}",
+        f"codex={fs_root}",
+        f"codex={fake_home}",
+        f"codex={ssh_dir}",
+    ])
+    plan = build_collection_plan(cfg, include_wsl=False, include_remote_enum=False, home_override=fake_home)
+    assert len(plan["missing_extra_paths"]) == 1
+    assert plan["missing_extra_paths"][0]["harness"] == "codex"
+    blocked_reasons = {b["reason"] for b in plan["blocked_extra_roots"]}
+    assert {"filesystem_root", "home_root", "forbidden_path"} <= blocked_reasons
+
+    # Nested forbidden subdir inside a valid extra root is never walked
+    cold = tmp_path / "cold_codex"
+    (cold / "sessions").mkdir(parents=True)
+    (cold / "sessions" / "ok.jsonl").write_text("{}\n", encoding="utf-8")
+    (cold / ".ssh").mkdir()
+    (cold / ".ssh" / "secret.jsonl").write_text("{}\n", encoding="utf-8")
+    (cold / ".env").mkdir()
+    (cold / ".env" / "leak.jsonl").write_text("{}\n", encoding="utf-8")
+    walked = safe_walk_files(cold, lambda p: p.suffix == ".jsonl")
+    assert [p.name for p in walked] == ["ok.jsonl"]
+
+
+# 31. Offline probe supports --extra-root / --config and returns PARTIAL(12) on missing extra root
+def test_31_offline_probe_extra_root_and_partial(tmp_path: Path, capsys) -> None:
+    from aiyear import EXIT_PARTIAL, EXIT_PASS
+    from aiyear.probe import main as probe_main
+
+    cold = tmp_path / "cold" / "sessions"
+    cold.mkdir(parents=True)
+    rollout = cold / "rollout-2026-07-10T01-00-00-aaaabbbb-cccc-dddd-eeee-111111111111.jsonl"
+    rollout.write_text(
+        "\n".join([
+            json.dumps({"timestamp": "2026-07-10T01:00:00Z", "type": "session_meta", "payload": {"id": "aaaabbbb-cccc-dddd-eeee-111111111111", "cwd": str(tmp_path / "coldproj")}}),
+            json.dumps({"timestamp": "2026-07-10T01:00:01Z", "type": "turn_context", "payload": {"model": "gpt-6.2-sol"}}),
+            json.dumps({"timestamp": "2026-07-10T01:00:02Z", "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 5000, "cached_input_tokens": 1000, "output_tokens": 500, "reasoning_output_tokens": 100, "total_tokens": 5500}}}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    out_ok = tmp_path / "export_ok"
+    cfg_file = tmp_path / "probe.toml"
+    cfg_file.write_text('year = 2026\ndiscovery = "only"\n', encoding="utf-8")
+    rc = probe_main(["--offline", "--year", "2026", "--config", str(cfg_file), "--extra-root", f"codex={cold}", "--no-wsl", "--out", str(out_ok)])
+    assert rc == EXIT_PASS
+    payload = json.loads(capsys.readouterr().out)
+    codex_res = next(a for a in payload["adapters"] if a["harness"] == "codex")
+    assert codex_res["sessions"] == 1
+    assert codex_res["usage_events"] == 1
+
+    out_miss = tmp_path / "export_miss"
+    rc_miss = probe_main(["--offline", "--year", "2026", "--config", str(cfg_file), "--extra-root", f"codex={tmp_path / 'nope'}", "--no-wsl", "--out", str(out_miss)])
+    assert rc_miss == EXIT_PARTIAL
+    payload_miss = json.loads(capsys.readouterr().out)
+    assert payload_miss["missing_extra_paths_count"] == 1
+
+
+# 32. CLI discover next_command preserves --config, --extra-root, and --no-sibling-profiles
+def test_32_discover_next_command_preserves_flags(tmp_path: Path, capsys) -> None:
+    from aiyear.cli import main as cli_main
+
+    ws = tmp_path / "ws"
+    cfg_file = tmp_path / "custom.toml"
+    cfg_file.write_text('year = 2026\ndiscovery = "only"\n', encoding="utf-8")
+    extra_dir = tmp_path / "extra_codex"
+    extra_dir.mkdir()
+
+    rc = cli_main([
+        "discover", "--year", "2026", "--home", str(ws), "--allow-in-repo",
+        "--config", str(cfg_file), "--extra-root", f"codex={extra_dir}",
+        "--no-sibling-profiles", "--no-wsl", "--no-remote-enum", "--json",
+    ])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    nxt = out["next_command"]
+    assert "--config" in nxt
+    assert "--extra-root" in nxt
+    assert "--no-sibling-profiles" in nxt
+
+
+# 33. Coverage diagnostics (earliest observed, unobserved months, official coverage_ratio) & scope notice
+def test_33_coverage_diagnostics_and_scope_notice(tmp_path: Path) -> None:
+    ws = tmp_path / "ws_cov"
+    kr = KeyRing.load_or_create(ws)
+    w = ShardWriter(
+        ws / "shards" / "h.codex.shard.ndjson.gz",
+        shard_id="sh_cov",
+        host_ref=kr.host_ref("h"),
+        harness="codex",
+        adapter_ver="2.0.0",
+        origin="builtin",
+        salt_scope="workspace",
+    )
+    sid = kr.session_uid("codex", "s1")
+    w.write_session(session_uid=sid, project_key=None, source_id="src_codex_01", first_t="2026-05-10T01:00:00Z", last_t="2026-05-10T01:10:00Z")
+    w.write_usage(
+        k="k1",
+        dedup="strong",
+        session_uid=sid,
+        t="2026-05-10T01:05:00Z",
+        model_raw="gpt-6.2-sol",
+        tok_in=800,
+        tok_out=200,
+        cache_r=400,
+        cache_w=0,
+        reason=50,
+        cache_in_input=True,
+        reason_in_output=True,
+        tok_mode="delta",
+    )
+    w.write_source(
+        source_id="src_codex_01",
+        bytes_total=1024,
+        files_seen=1,
+        files_parsed=1,
+        parse_errors=0,
+        evidence_state="collected",
+    )
+    w.close()
+
+    cfg = AiyearConfig(
+        year=2026,
+        timezone="Asia/Seoul",
+        official=[
+            OfficialSnapshot(
+                id="codex-web",
+                provider="openai",
+                harness="codex",
+                metric="total_tokens",
+                value=2000,
+                display="2,000",
+                covers_harnesses=["codex"],
+                disjoint_from_local=False,
+            )
+        ],
+    )
+    canon = merge_and_reconcile(ws, cfg)
+    assert canon["coverage"]["earliest_observed_by_harness"]["codex"] == "2026-05-10"
+    assert canon["coverage"]["unobserved_months"] == ["01", "02", "03", "04"]
+    jux = canon["hero"]["juxtaposed_official"]
+    assert len(jux) == 1
+    assert jux[0]["coverage_ratio"] == 0.5
+
+    # Verify permanent scope limitation notice is embedded in rendered templates
+    kernel = (Path(__file__).resolve().parents[1] / "src" / "aiyear" / "render" / "templates" / "_kernel.js").read_text(encoding="utf-8")
+    assert "삭제 로그·미연결 기기·웹/클라우드 제외" in kernel
+    assert "excludes deleted logs, unlinked devices & web/cloud" in kernel

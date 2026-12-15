@@ -10,7 +10,7 @@
   <a href="#supported-harnesses-and-principles"><img src="https://img.shields.io/badge/harnesses-6_built--in-2f80ed" alt="6 built-in harnesses"></a>
   <a href="#sample-output"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="Interactive web app + 4:5 poster"></a>
   <a href="#privacy-and-verification"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="Triple public verification gate"></a>
-  <a href="#verified-scope"><img src="https://img.shields.io/badge/tests-27_passed-3aa675" alt="27 regression tests passed"></a>
+  <a href="#verified-scope"><img src="https://img.shields.io/badge/tests-33_passed-3aa675" alt="33 regression tests passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-3aa675" alt="License: Apache-2.0"></a>
 </p>
 
@@ -72,6 +72,11 @@ burntok doctor --json      # or aiyear doctor --json
 burntok demo --out ./demo-out
 burntok discover --year 2026
 burntok run --year 2026 --yes
+
+# Include cold-storage / moved archives (repeatable)
+burntok run --year 2026 --extra-root codex=/path/to/CodexColdStorage --yes
+# Exclude auto-discovered ~/.codex-* sibling profiles if needed
+burntok run --year 2026 --no-sibling-profiles --yes
 ```
 
 Outputs are written **outside the repository** in `AIYEAR_HOME` (default `~/.aiyear/<year>/`, mode `0700`):
@@ -80,19 +85,22 @@ Outputs are written **outside the repository** in `AIYEAR_HOME` (default `~/.aiy
 
 For additional machines without copying raw logs:
 ```bash
-# On each additional machine (zero transcripts, stdlib-only)
+# On each additional machine (zero transcripts; supports --config and --extra-root)
 python -m aiyear.probe --offline --year 2026 --out ./aiyear-export/
+python -m aiyear.probe --offline --year 2026 --extra-root codex=/path/to/CodexColdStorage --out ./aiyear-export/
 
 # On your main machine
 aiyear import ./aiyear-export/ --year 2026
 aiyear run --year 2026 --yes
 ```
 
-See [aiyear.example.toml](aiyear.example.toml) for explicit harness lists, custom paths, `[public] allow_models`, and `[[official]]` dashboard snapshots.
+> **Scope notice & supplementing missing data**: Totals reflect **collected local and imported logs only**. Deleted/rotated logs, unlinked devices, and web/cloud runs are excluded and disclosed in output footnotes. Supplement missing records with `--extra-root` / `aiyear.toml [paths]` (cold storage), offline `probe` + `import` (other machines), or `[[official]]` (side-by-side official dashboard cross-check). Avoid importing both a multi-machine cold-storage folder and individual offline exports from those same machines together, because ephemeral offline shards cannot deduplicate across hosts.
+
+See [aiyear.example.toml](aiyear.example.toml) for explicit harness lists, `[paths]`, `[public] allow_models`, and `[[official]]` dashboard snapshots.
 
 ## Supported Harnesses and Principles
 
-Built-in T0 adapters: `codex` (`sessions/` + `archived_sessions/`, `.jsonl` & `.zst`), `claude_code`, `opencode` (SQLite Online Backup API + legacy JSON), `gemini_cli`, `cursor`, and `antigravity`. Discovery also checks read-only existence traces for 11 additional harnesses (`aider`, `continue`, `windsurf`, `cline`, `roo_code`, `goose`, `amp`, `omp`, `pi`, `dsh`, `vibe`) and reports them honestly as `detected_uncollected`.
+Built-in T0 adapters: `codex` (`sessions/` + `archived_sessions/`, `$CODEX_HOME`, auto-discovered `~/.codex-*` sibling profiles with `--no-sibling-profiles` opt-out, `.jsonl` & `.zst`), `claude_code` (`~/.claude/projects` + `$CLAUDE_CONFIG_DIR/projects`), `opencode` (SQLite Online Backup API + legacy JSON), `gemini_cli`, `cursor`, and `antigravity`. Discovery also checks read-only existence traces for 11 additional harnesses (`aider`, `continue`, `windsurf`, `cline`, `roo_code`, `goose`, `amp`, `omp`, `pi`, `dsh`, `vibe`) and reports them honestly as `detected_uncollected`.
 
 - **Single-timezone derivation**: UTC storage, single `timezone` clipping and calendar derivation.
 - **Event-level deduplication**: `--resume`/fork duplicates and WSL `/mnt/c` paths collapse by event key `k`; cumulative counters normalize in one core engine.
@@ -109,9 +117,9 @@ Publish only `AIYEAR_HOME/dist/public/` after confirming `VERIFIED.json` reports
 
 ## Verified Scope
 
-- **27 automated regression tests** ([tests/test_pitfalls.py](tests/test_pitfalls.py)) covering shared SQLite byte fan-out, live WAL snapshots, home-directory exclusion, timezone boundaries, skill catalog false positives, cumulative resets/carryovers, Codex subagent/sibling dedup & order/key invariance, year-boundary carryover isolation, legacy Codex shard guard, `.zst` & `archived_sessions` handling, WSL normalization, Korean particle leaks, compressed IPv6, common-word projects, provider-scoped model grammar & account-ID hardening, independent verifier model-slot check, non-interference, official figure disjointness, offline re-keying, external workspace guard, zero-`innerHTML` lint, calendar geometry, `VERIFIED.json` non-leakage, and extended AI harness trace discovery with forbidden path hard-blocking.
-- **Local end-to-end check**: Verified on Windows (Python 3.13) with both synthetic demo data and live 5-harness local logs, system Chrome CLI 1600×2000 PNG rendering (0 metadata chunks), and Playwright across 16 viewport/theme/locale states (0 console errors, 0 external requests, 0 overflow).
-- **Not yet verified**: Native macOS/Linux runs and GitHub Actions CI execution. Automated SSH remote push, declarative `.toml` adapters, and web export ZIP import belong to Phase 2.
+- **33 automated regression tests** ([tests/test_pitfalls.py](tests/test_pitfalls.py)) covering shared SQLite byte fan-out, live WAL snapshots, home-directory exclusion, timezone boundaries, skill catalog false positives, cumulative resets/carryovers, Codex subagent/sibling dedup & order/key invariance, year-boundary carryover isolation, legacy Codex shard guard, `.zst` & `archived_sessions` handling, WSL normalization, Korean particle leaks, compressed IPv6, common-word projects, provider-scoped model grammar & account-ID hardening, independent verifier model-slot check, non-interference, official figure disjointness, offline re-keying, external workspace guard, zero-`innerHTML` lint, calendar geometry, `VERIFIED.json` non-leakage, extended AI harness trace discovery with forbidden path hard-blocking, `~/.codex-*` sibling profile discovery & opt-out, `$CLAUDE_CONFIG_DIR` discovery, `--extra-root` missing `PARTIAL` & drive/home/symlink traversal guards, offline `probe --config`/`--extra-root`, `discover` `next_command` flag forwarding, and coverage diagnostics + permanent scope footnotes.
+- **CI & end-to-end check**: Verified on GitHub Actions (`ubuntu`/`macos`/`windows` × Python 3.11/3.13), multi-machine real Codex calibration (99.96% local file accuracy), synthetic demo 1600×2000 PNG rendering (0 metadata chunks), and Playwright across 16 viewport/theme/locale states (0 console errors, 0 external requests, 0 overflow).
+- **Phase 2 / deferred scope**: Automated SSH remote push, declarative `.toml` adapters, web export ZIP import, and cross-host offline shard deduplication.
 
 ## License
 

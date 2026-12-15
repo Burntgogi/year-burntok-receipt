@@ -25,24 +25,29 @@ aiyear doctor --json
 # 1. Verify zero-PII rendering with synthetic data (optional first-run check)
 aiyear demo
 
-# 2. Plan & discover (optionally pass --config aiyear.toml)
+# 2. Plan & discover (optionally pass --config aiyear.toml and/or repeatable --extra-root codex=<path>)
 aiyear discover --year 2026 --json
-# -> Show discovered harnesses (including any `unsupported` / extended AI traces) and remote count.
-# -> Ask the user whether they use any additional AI harnesses or custom log paths.
+# -> Show discovered harnesses (including any `unsupported` traces, `sibling_profiles_count`, and remote count).
+# -> Explicitly inform the user of local-log scope limits (deleted/rotated logs, unlinked devices, and web/cloud runs are excluded unless supplied).
+# -> Ask the user whether they have:
+#      (a) additional AI harnesses or secondary accounts (note: ~/.codex-* sibling profiles are auto-included by default; pass --no-sibling-profiles to opt out),
+#      (b) cold-storage / archived log folders (pass repeatable --extra-root <harness>=<path> or set [paths] in aiyear.toml),
+#      (c) other machines to export via `python -m aiyear.probe --offline --year 2026 [--extra-root ...] --out ./export/` + `aiyear import`, or
+#      (d) official web dashboard figures to cross-check via `[[official]]` in aiyear.toml.
 # -> If the user says none or asks you to check for AI traces, inspect ONLY allowlisted AI tool folders/PATH binaries
 #    (metadata/existence only; never read raw logs; use `aiyear inspect --shape-only <path>` for schema inspection).
-# -> Once confirmed, run:
+# -> Once confirmed, run the exact `next_command` (preserving --config / --extra-root / --no-sibling-profiles):
 aiyear run --year 2026 --yes --json
 ```
 
 ### Exit Code Contract
-- `0` (`PASS`): Step succeeded. Run `next_command` or present the redacted summary to the user.
+- `0` (`PASS`): Step succeeded. Run `next_command` or present the redacted summary (including `coverage_diagnostics`: earliest observed date per harness, unobserved months, and any official cross-check coverage ratio) to the user.
 - `10` (`CONFIRM_REQUIRED`): Present `prompt_summary` to the user and wait for explicit confirmation (e.g., remote hosts, top model classified as `OTHER-MODEL`, monthly 3x anomaly).
-- `12` (`PARTIAL`): Completed with documented gaps (e.g., unreachable remote, missing Chrome/Edge for PNG). Report gaps honestly; never present partial data as complete.
+- `12` (`PARTIAL`): Completed with actionable gaps (e.g., missing/blocked `--extra-root`, missing `.zst` decoder, unreachable remote, missing Chrome/Edge for PNG). Report gaps honestly and offer supplementation steps; never present partial data as complete.
 - `20` (`FAIL`): Verification or privacy gate failed. Public artifacts were NOT promoted. Stop and diagnose without bypassing gates.
 - `30` (`BLOCKED`): Environment or 0-record block. Report `doctor` diagnostics and stop.
 
-## Dual Input Flow
-- If the user provided models, harness names, remote hosts, or official web dashboard figures, write an `aiyear.toml` in `AIYEAR_HOME` (never inside the repo) and run `aiyear run --config <path> --year 2026`.
+## Dual Input Flow & Supplementing Missing Data
+- If the user provided models, harness names, cold-storage/archive paths, remote hosts, or official web dashboard figures, write an `aiyear.toml` in `AIYEAR_HOME` (never inside the repo) with `[paths]` / `[[official]]` or pass `--extra-root <harness>=<path>`, then run `aiyear run --config <path> --year 2026`.
 - If the user provided nothing, run `aiyear run --year 2026` (`discovery = "auto"`).
-- For offline/unconnected machines, instruct the user to run `python -m aiyear.probe --offline --year 2026 --out ./export/` on that machine and import with `aiyear import ./export/`.
+- For offline/unconnected machines, instruct the user to run `python -m aiyear.probe --offline --year 2026 [--config <path>] [--extra-root codex=<path>] --out ./export/` on that machine and import with `aiyear import ./export/`. Note: avoid importing both a multi-machine cold-storage archive and the same machines' individual offline bundles together, as offline ephemeral shards cannot deduplicate across hosts.

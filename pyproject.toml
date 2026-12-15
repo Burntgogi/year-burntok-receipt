@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aiyear"
-version = "0.1.1"
+version = "0.1.2"
 description = "Compile distributed personal AI agent logs into reproducible private & leak-proof public annual infographics."
 readme = "README.md"
 license = { text = "Apache-2.0" }

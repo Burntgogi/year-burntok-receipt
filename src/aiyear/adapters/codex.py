@@ -21,6 +21,7 @@ from aiyear.adapters.base import (
 )
 from aiyear.core.projects import attribute_project, canonicalize_path_str
 from aiyear.crypto import KeyRing
+from aiyear.discover import safe_walk_files
 
 _UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _CODEX_EXT_RE = re.compile(r"\.(?:jsonl\.zst|jsonl|zst)$", re.IGNORECASE)
@@ -155,11 +156,7 @@ class CodexAdapter:
     ) -> AdapterResult:
         files: list[Path] = []
         for root in roots:
-            if root.is_file() and _CODEX_EXT_RE.search(root.name):
-                files.append(root)
-            elif root.is_dir():
-                for pat in ("*.jsonl", "*.jsonl.zst", "*.zst"):
-                    files.extend(root.rglob(pat))
+            files.extend(safe_walk_files(root, lambda fp: bool(_CODEX_EXT_RE.search(fp.name))))
 
         deduped_files: list[Path] = []
         total_bytes = 0

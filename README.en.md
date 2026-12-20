@@ -11,7 +11,7 @@
   <a href="#sample-output"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="Interactive web app + 4:5 poster"></a>
   <a href="#privacy-and-verification"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="Triple public verification gate"></a>
   <a href="#verified-scope"><img src="https://img.shields.io/badge/tests-33_passed-3aa675" alt="33 regression tests passed"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-SE--PL--P--1.1-blue" alt="License: SE-PL-P-1.1"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-SE--PL--P--1.2-blue" alt="License: SE-PL-P-1.2"></a>
 </p>
 
 <p align="center">
@@ -123,7 +123,7 @@ Publish only `AIYEAR_HOME/dist/public/` after confirming `VERIFIED.json` reports
 
 ## License
 
-[SE-PL-P-1.1 License](LICENSE)
+[SE-PL-P-1.2 License](LICENSE)
 
 ## Documentation
 

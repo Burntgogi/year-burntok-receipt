@@ -8,8 +8,9 @@ import re
 import shutil
 import subprocess
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
 from aiyear.adapters.base import (
     AdapterCapabilities,
@@ -127,6 +128,38 @@ def _is_subagent_source(payload: dict, parent_ref: str | None) -> bool:
     return "subagent" in str(src or "").lower()
 
 
+def _parse_iso_dt(ts: Any) -> datetime | None:
+    """Parse ISO string or epoch seconds/ms into UTC datetime preserving sub-second precision."""
+    if ts is None:
+        return None
+    if isinstance(ts, (int, float)):
+        val = float(ts)
+        if val <= 0:
+            return None
+        if val > 1e12:
+            val /= 1000.0
+        try:
+            dt = datetime.fromtimestamp(val, tz=timezone.utc)
+            return dt if 2015 <= dt.year <= 2100 else None
+        except (OSError, OverflowError, ValueError):
+            return None
+    if isinstance(ts, str):
+        s = ts.strip()
+        if not s:
+            return None
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(s)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            dt_utc = dt.astimezone(timezone.utc)
+            return dt_utc if 2015 <= dt_utc.year <= 2100 else None
+        except ValueError:
+            return None
+    return None
+
+
 def _usage_tuple(obj: dict) -> tuple[int, int, int, int, int]:
     return (
         max(0, int(obj.get("input_tokens") or 0)),
@@ -139,7 +172,7 @@ def _usage_tuple(obj: dict) -> tuple[int, int, int, int, int]:
 
 class CodexAdapter:
     harness = "codex"
-    adapter_ver = "2.0.0"
+    adapter_ver = "2.0.1"
     origin = "builtin"
     capabilities = AdapterCapabilities(tokens=True, models=True, skills=True, tools=True, projects=True)
 
@@ -195,6 +228,7 @@ class CodexAdapter:
             parent_sid: str | None = None
             is_subagent = False
             meta_seen = False
+            meta_dt: datetime | None = None
             first_t: str | None = None
             last_t: str | None = None
             file_had_error = False
@@ -203,6 +237,12 @@ class CodexAdapter:
             # so year-boundary sessions emit only in-year deltas and never overcount carried totals.
             prev_tot: tuple[int, int, int, int, int] | None = None
             prev_sum: int | None = None
+            tc_seen_count = 0
+            first_tc_dt: datetime | None = None
+            first_tc_inherited = False
+            prefix_le_meta_count = 0
+            still_in_meta_prefix = True
+            reset_gen = 0
             usage_rows: list[dict] = []
             act_rows: list[dict] = []
             bytes_read = 0
@@ -253,6 +293,9 @@ class CodexAdapter:
                                 cwd = str(payload["cwd"])
                             meta_ts = parse_iso_to_utc_str(payload.get("timestamp"))
                             ts = ts or meta_ts
+                            meta_dts = [d for d in (_parse_iso_dt(rec.get("timestamp")), _parse_iso_dt(payload.get("timestamp"))) if d is not None]
+                            if meta_dts:
+                                meta_dt = max(meta_dts)
 
                         elif rtype == "turn_context":
                             if payload.get("model"):
@@ -303,6 +346,7 @@ class CodexAdapter:
                                         if prev_tot is None or prev_sum is None:
                                             delta_tot = last_tot if last_tot is not None else cur_tot
                                         elif cur_sum < prev_sum or cur_tot[0] < prev_tot[0] or cur_tot[1] < prev_tot[1]:
+                                            reset_gen += 1
                                             delta_tot = last_tot if last_tot is not None else cur_tot
                                         else:
                                             delta_tot = (
@@ -319,18 +363,27 @@ class CodexAdapter:
                                         if sum(delta_tot) == 0:
                                             continue
 
+                                        row_dt = _parse_iso_dt(rec.get("timestamp"))
+                                        tc_idx = tc_seen_count
+                                        tc_seen_count += 1
+                                        if tc_idx == 0:
+                                            first_tc_dt = row_dt
+                                            first_tc_inherited = bool(last_tot is not None and cur_tot != last_tot)
+                                        if still_in_meta_prefix:
+                                            if meta_dt is not None and row_dt is not None and row_dt <= meta_dt:
+                                                prefix_le_meta_count += 1
+                                            else:
+                                                still_in_meta_prefix = False
+
                                         if ts and in_buffered_year_window(ts, year):
-                                            # Content-addressed root-scoped dedup key absorbs parent->child AND
-                                            # sibling(guardian)->child copied prefixes regardless of read order or shard split.
                                             l_sig = last_tot if last_tot is not None else delta_tot
-                                            content_id = (
-                                                f"root|{root_sid}|"
-                                                f"c:{cur_tot[0]}:{cur_tot[1]}:{cur_tot[2]}:{cur_tot[3]}:{cur_tot[4]}|"
-                                                f"l:{l_sig[0]}:{l_sig[1]}:{l_sig[2]}:{l_sig[3]}:{l_sig[4]}"
-                                            )
                                             usage_rows.append(
                                                 {
-                                                    "native_id": content_id,
+                                                    "native_id": None,
+                                                    "tc_idx": tc_idx,
+                                                    "reset_gen": reset_gen,
+                                                    "cur_tot": cur_tot,
+                                                    "l_sig": l_sig,
                                                     "dedup": "strong",
                                                     "t": ts,
                                                     "seq": line_idx,
@@ -433,9 +486,43 @@ class CodexAdapter:
             )
             res.sessions += 1
 
+            # Root sessions always emit root-scoped content keys so copied child/sibling prefixes dedup
+            # against them. Subagent sessions use root-scoped keys ONLY for copied/inherited prefix rows
+            # and session-scoped keys for their own independent turns, preventing false collisions when
+            # two independent subagents under the same parent record identical usage tuples.
+            is_distinct_subagent = is_subagent and native_sid != root_sid
+            has_older_prefix = (
+                prefix_le_meta_count >= 1
+                and meta_dt is not None
+                and first_tc_dt is not None
+                and first_tc_dt < meta_dt
+            )
+            copied_prefix_len = (
+                prefix_le_meta_count
+                if (prefix_le_meta_count >= 2 or has_older_prefix or first_tc_inherited)
+                else 0
+            )
+
             for u in usage_rows:
+                native_id = u["native_id"]
+                if native_id is None:
+                    cur_tot = u["cur_tot"]
+                    l_sig = u["l_sig"]
+                    sig = (
+                        f"c:{cur_tot[0]}:{cur_tot[1]}:{cur_tot[2]}:{cur_tot[3]}:{cur_tot[4]}|"
+                        f"l:{l_sig[0]}:{l_sig[1]}:{l_sig[2]}:{l_sig[3]}:{l_sig[4]}"
+                    )
+                    is_copied_prefix_row = (
+                        (not is_distinct_subagent)
+                        or (u["tc_idx"] == 0 and first_tc_inherited)
+                        or (u["tc_idx"] < copied_prefix_len)
+                    )
+                    if is_copied_prefix_row:
+                        native_id = f"root|{root_sid}|{sig}"
+                    else:
+                        native_id = f"sess|{native_sid}|g:{u['reset_gen']}|{sig}"
                 writer.write_usage(
-                    k=keyring.event_key(self.harness, u["native_id"]),
+                    k=keyring.event_key(self.harness, native_id),
                     dedup=u["dedup"],
                     session_uid=sid,
                     t=u["t"],

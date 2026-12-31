@@ -635,6 +635,54 @@ def test_22_issue1_codex_subagent_dedup_and_order_invariance(tmp_path: Path) -> 
     for _ in range(5):
         assert run_case([("parent.jsonl", parent_rows), ("child_b.jsonl", child_b_rows)], kr=KeyRing.ephemeral()) == (5400, 2, 0)
 
+    # Regression: two independent subagents under the same parent with identical first usage (400 each)
+    # must NOT be falsely deduplicated against each other in either read order (5000 + 400 + 400 = 5800).
+    CHILD_A2 = "00000000-0000-7000-8000-00000000000d"
+    CHILD_B2 = "00000000-0000-7000-8000-00000000000e"
+    CHILD_INHERITED = "00000000-0000-7000-8000-00000000000f"
+    child_a2_rows = [
+        meta("2026-06-01T01:00:16Z", CHILD_A2, session_id=PARENT, parent_thread_id=PARENT, source="subagent"),
+        meta("2026-06-01T01:00:00Z", PARENT, session_id=PARENT),
+        tok("2026-06-01T01:00:20Z", 400, 400, 1),
+    ]
+    assert run_case([("parent.jsonl", parent_rows), ("child_a.jsonl", child_a_rows), ("child_a2.jsonl", child_a2_rows)]) == (5800, 3, 0)
+    assert run_case([("01_child_a2.jsonl", child_a2_rows), ("02_child_a.jsonl", child_a_rows), ("03_parent.jsonl", parent_rows)]) == (5800, 3, 0)
+
+    # Same-timestamp as meta_ts independent children with identical 400-token first usage -> still 5,800 both ways
+    child_a1_same_ts = [
+        meta("2026-06-01T01:00:15Z", CHILD, session_id=PARENT, parent_thread_id=PARENT, source="subagent"),
+        tok("2026-06-01T01:00:15Z", 400, 400, 1),
+    ]
+    child_a2_same_ts = [
+        meta("2026-06-01T01:00:15Z", CHILD_A2, session_id=PARENT, parent_thread_id=PARENT, source="subagent"),
+        tok("2026-06-01T01:00:15Z", 400, 400, 1),
+    ]
+    assert run_case([("parent.jsonl", parent_rows), ("a1.jsonl", child_a1_same_ts), ("a2.jsonl", child_a2_same_ts)]) == (5800, 3, 0)
+    assert run_case([("01_a2.jsonl", child_a2_same_ts), ("02_a1.jsonl", child_a1_same_ts), ("03_parent.jsonl", parent_rows)]) == (5800, 3, 0)
+
+    # Two copied-prefix children both doing identical +400 own work after copying 5,000 -> 5,000 + 400 + 400 = 5,800
+    child_b2_rows = [
+        meta("2026-06-01T01:00:17Z", CHILD_B2, session_id=PARENT, parent_thread_id=PARENT, source="subagent"),
+        meta("2026-06-01T01:00:00Z", PARENT, session_id=PARENT),
+        tok("2026-06-01T01:00:17Z", 2000, 2000, 1),
+        tok("2026-06-01T01:00:17Z", 5000, 3000, 2),
+        tok("2026-06-01T01:00:26Z", 5400, 400, 3),
+    ]
+    assert run_case([("parent.jsonl", parent_rows), ("child_b.jsonl", child_b_rows), ("child_b2.jsonl", child_b2_rows)]) == (5800, 3, 0)
+    assert run_case([("01_child_b2.jsonl", child_b2_rows), ("02_child_b.jsonl", child_b_rows), ("03_parent.jsonl", parent_rows)]) == (5800, 3, 0)
+
+    # Inherited first row (total=5000 > last=3000) still dedupes against parent, while child's own +400 counts
+    child_inherited_rows = [
+        meta("2026-06-01T01:00:15Z", CHILD_INHERITED, session_id=PARENT, parent_thread_id=PARENT, source="subagent"),
+        tok("2026-06-01T01:00:18Z", 5000, 3000, 1),
+        tok("2026-06-01T01:00:25Z", 5400, 400, 2),
+    ]
+    assert run_case([("parent.jsonl", parent_rows), ("inherited.jsonl", child_inherited_rows)]) == (5400, 2, 0)
+    assert run_case([("01_inherited.jsonl", child_inherited_rows), ("02_parent.jsonl", parent_rows)]) == (5400, 2, 0)
+
+    # Duplicate copy of the exact same independent child file still deduplicates cleanly (5000 + 400 = 5400)
+    assert run_case([("parent.jsonl", parent_rows), ("child_a.jsonl", child_a_rows), ("child_a_dup.jsonl", child_a_rows)]) == (5400, 2, 0)
+
 
 # 23. Same-second cumulative events remain ordered independently of HMAC key `k`
 def test_23_same_second_cumulative_order_key_independent() -> None:

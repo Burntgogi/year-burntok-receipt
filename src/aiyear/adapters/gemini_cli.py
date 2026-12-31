@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from aiyear.adapters.base import (
@@ -15,6 +16,21 @@ from aiyear.adapters.base import (
 )
 from aiyear.core.projects import attribute_project, canonicalize_path_str
 from aiyear.crypto import KeyRing
+from aiyear.discover import safe_walk_files
+
+
+def _safe_int(val) -> tuple[int, bool]:
+    if val is None or val == "":
+        return 0, True
+    if isinstance(val, bool):
+        return 0, False
+    if isinstance(val, float) and not math.isfinite(val):
+        return 0, False
+    try:
+        n = int(str(val).strip()) if isinstance(val, str) else int(val)
+        return max(0, n), n >= 0
+    except (TypeError, ValueError, OverflowError):
+        return 0, False
 
 
 class GeminiCliAdapter:
@@ -37,9 +53,16 @@ class GeminiCliAdapter:
         files: list[Path] = []
         for root in roots:
             if root.is_file() and root.suffix == ".json":
-                files.append(root)
+                files.extend(safe_walk_files(root, lambda fp: fp.suffix == ".json"))
             elif root.is_dir():
-                files.extend(sorted(root.rglob("chats/session-*.json")))
+                files.extend(
+                    safe_walk_files(
+                        root,
+                        lambda fp: fp.suffix == ".json"
+                        and fp.name.startswith("session-")
+                        and fp.parent.name == "chats",
+                    )
+                )
 
         deduped: list[Path] = []
         total_bytes = 0
@@ -64,8 +87,10 @@ class GeminiCliAdapter:
         )
         source_id = f"src_{self.harness}_01"
         observed = False
+        total_mismatch_count = 0
 
         for fp in deduped:
+            file_had_error = False
             try:
                 data = json.loads(fp.read_text(encoding="utf-8", errors="replace"))
             except (OSError, json.JSONDecodeError):
@@ -97,26 +122,48 @@ class GeminiCliAdapter:
                     last_t = ts
 
                 mtype = str(m.get("type") or "").lower()
-                mid = str(m.get("id") or f"{raw_sid}:{idx}")
+                raw_mid = m.get("id")
+                mid = str(raw_mid) if raw_mid else f"{raw_sid}:{idx}"
+                dedup_mode = "strong" if raw_mid else "weak"
                 if mtype == "user":
                     act_rows.append({"native_id": mid, "t": ts, "kind": "prompt", "name": None})
                 elif mtype in ("gemini", "model", "assistant"):
                     toks = m.get("tokens")
                     if isinstance(toks, dict):
-                        t_in = int(toks.get("input") or 0)
-                        t_out = int(toks.get("output") or 0)
-                        t_cr = int(toks.get("cached") or 0)
-                        t_reason = int(toks.get("thoughts") or 0)
+                        t_in, ok1 = _safe_int(toks.get("input"))
+                        t_out, ok2 = _safe_int(toks.get("output"))
+                        t_cr, ok3 = _safe_int(toks.get("cached"))
+                        t_reason, ok4 = _safe_int(toks.get("thoughts"))
+                        raw_tot = toks.get("total")
+                        rep, ok_tot = _safe_int(raw_tot)
+                        if not (ok1 and ok2 and ok3 and ok4 and ok_tot):
+                            file_had_error = True
+                        cache_in_input = True
+                        reason_in_output = False
+                        if raw_tot is not None and ok_tot and rep > 0:
+                            if rep == t_in + t_out:
+                                cache_in_input, reason_in_output = True, True
+                            elif rep == t_in + t_out + t_reason and t_reason > 0:
+                                cache_in_input, reason_in_output = True, False
+                            elif rep == t_in + t_cr + t_out and t_cr > 0:
+                                cache_in_input, reason_in_output = False, True
+                            elif rep == t_in + t_cr + t_out + t_reason and (t_cr > 0 or t_reason > 0):
+                                cache_in_input, reason_in_output = False, False
+                            else:
+                                total_mismatch_count += 1
                         if t_in + t_out + t_cr + t_reason > 0:
                             usage_rows.append(
                                 {
                                     "native_id": mid,
+                                    "dedup": dedup_mode,
                                     "t": ts,
                                     "model_raw": str(m.get("model")) if m.get("model") else None,
                                     "in": t_in,
                                     "out": t_out,
                                     "cache_r": t_cr,
                                     "reason": t_reason,
+                                    "cache_in_input": cache_in_input,
+                                    "reason_in_output": reason_in_output,
                                 }
                             )
                     tcalls = m.get("toolCalls")
@@ -132,6 +179,8 @@ class GeminiCliAdapter:
                                     }
                                 )
 
+            if file_had_error:
+                res.parse_errors += 1
             if not first_t or not last_t or not (in_buffered_year_window(first_t, year) or in_buffered_year_window(last_t, year)):
                 continue
 
@@ -152,7 +201,7 @@ class GeminiCliAdapter:
             for u in usage_rows:
                 writer.write_usage(
                     k=keyring.event_key(self.harness, u["native_id"]),
-                    dedup="strong",
+                    dedup=u["dedup"],
                     session_uid=sid,
                     t=u["t"],
                     model_raw=u["model_raw"],
@@ -161,8 +210,8 @@ class GeminiCliAdapter:
                     cache_r=u["cache_r"],
                     cache_w=0,
                     reason=u["reason"],
-                    cache_in_input=True,
-                    reason_in_output=False,
+                    cache_in_input=u["cache_in_input"],
+                    reason_in_output=u["reason_in_output"],
                     tok_mode="delta",
                 )
                 res.usage_events += 1
@@ -177,6 +226,10 @@ class GeminiCliAdapter:
                 )
                 res.act_events += 1
 
+        if total_mismatch_count > 0:
+            res.warnings.append(f"gemini_total_mismatch: {total_mismatch_count} usage row(s) had unrecognized total relation")
+        if res.parse_errors > 0:
+            res.warnings.append(f"gemini_parse_errors: {res.parse_errors} session file(s) had malformed JSON or token values")
         if observed:
             res.evidence_state = "collected"
         writer.write_source(
@@ -186,5 +239,6 @@ class GeminiCliAdapter:
             files_parsed=res.files_parsed,
             parse_errors=res.parse_errors,
             evidence_state=res.evidence_state,
+            warnings=res.warnings,
         )
         return res

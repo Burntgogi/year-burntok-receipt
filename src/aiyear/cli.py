@@ -1,4 +1,4 @@
-"""Main CLI entry point for aiyear (`demo`, `run`, `doctor`, `discover`, `collect`, `import`, `build`, `status`, `next`, `inspect`, `models`)."""
+"""Main CLI entry point for aiyear (`demo`, `run`, `doctor`, `discover`, `import`, `status`, `next`, `inspect`, `models`)."""
 
 from __future__ import annotations
 
@@ -281,13 +281,25 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_FAIL
 
     if canonical["summary"]["sessions"] == 0 and canonical["summary"]["tokens_measured"] == 0:
+        blocked_warnings = list(canonical.get("warnings", []))
+        missing_extra = list(plan.get("missing_extra_paths", []))
+        blocked_extra = list(plan.get("blocked_extra_roots", []))
+        if missing_extra:
+            blocked_warnings.append(f"missing_extra_root: {len(missing_extra)} configured path(s) not found")
+        if blocked_extra:
+            blocked_warnings.append(f"blocked_extra_root: {len(blocked_extra)} configured path(s) blocked by safety guard")
+        parse_errs = int(canonical.get("coverage", {}).get("parse_errors", 0) or 0)
+        if parse_errs > 0 and not blocked_warnings:
+            blocked_warnings.append(f"parse_errors: {parse_errs} source file(s) failed to parse")
+        if not blocked_warnings:
+            blocked_warnings.append("No sessions or token events found for the requested year.")
         sm.update(
             stage="reconcile",
             status="BLOCKED",
             exit_code=EXIT_BLOCKED,
             next_action="doctor",
             next_command=f"aiyear doctor --year {cfg.year} --json",
-            warnings=["No sessions or token events found for the requested year."],
+            warnings=blocked_warnings,
         )
         _emit(
             {
@@ -295,6 +307,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "stage": "reconcile",
                 "error": f"0 records found for year {cfg.year}. Check `aiyear discover` or import offline shards.",
                 "harnesses_checked": [h["harness"] for h in plan["harnesses"]],
+                "parse_errors": parse_errs,
+                "warnings": blocked_warnings,
             },
             args.json,
         )
@@ -338,6 +352,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         canary=keyring.canary,
         private_denylist=private_denylist,
         explicit_allow_models=cfg.public_allow_models,
+        explicit_allow_skills=cfg.public_allow_skills,
         render_png=render_png,
         require_png=require_png,
     )
@@ -375,9 +390,12 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     png_missing = render_png and (build_res["public_render"].get("poster_png") is None)
     source_warnings = list(canonical.get("coverage", {}).get("source_warnings", []))
+    parse_errors_total = int(canonical.get("coverage", {}).get("parse_errors", 0) or 0)
+    if parse_errors_total > 0 and not source_warnings:
+        warnings.append(f"parse_errors: {parse_errors_total} source file(s) had parse or snapshot errors")
     exit_code = (
         EXIT_PARTIAL
-        if (png_missing or unsupported or source_warnings or missing_extra or blocked_extra)
+        if (png_missing or unsupported or source_warnings or parse_errors_total > 0 or missing_extra or blocked_extra)
         else EXIT_PASS
     )
     status_str = status_label_for_exit(exit_code)
@@ -408,8 +426,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             "and web/cloud runs are excluded."
         ),
         "supplement_hints": [
-            "Cold storage / moved archives: pass --extra-root codex=<path> or set [paths] in aiyear.toml",
-            "Other machines: run `python -m aiyear.probe --offline --year <Y> [--extra-root ...] --out ./export/` then `aiyear import ./export/`",
+            "Cold storage / moved archives: pass repeatable --extra-root <harness>=<path> (codex, claude_code, opencode, antigravity, pi) or set [paths] in aiyear.toml",
+            "Other machines: run `python -m aiyear.probe --offline --no-identity --year <Y> [--extra-root ...] --out ./export/` then `aiyear import ./export/` and `aiyear run --year <Y> [--skip-collect]`",
             "Official web dashboards: add [[official]] snapshots in aiyear.toml for transparent side-by-side cross-check",
             "Multi-account Codex profiles (~/.codex-*): auto-included by default; pass --no-sibling-profiles to exclude",
         ],
@@ -471,13 +489,20 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", True))
     if not args.shape_only:
-        _emit({"status": "FAIL", "error": "Raw inspection is forbidden. Pass --shape-only."}, args.json)
+        _emit({"status": "FAIL", "error": "Raw inspection is forbidden. Pass --shape-only."}, as_json)
         return EXIT_FAIL
     try:
         out = inspect_shape_only(Path(args.path))
+    except PermissionError:
+        _emit({"status": "BLOCKED", "error": "Target access blocked by safety guard or OS permissions"}, as_json)
+        return EXIT_BLOCKED
+    except FileNotFoundError:
+        _emit({"status": "FAIL", "error": "Target file not found"}, as_json)
+        return EXIT_FAIL
     except Exception as exc:
-        _emit({"status": "FAIL", "error": str(exc)}, args.json)
+        _emit({"status": "FAIL", "error": f"Shape inspection failed ({type(exc).__name__})"}, as_json)
         return EXIT_FAIL
     _emit({"status": "PASS", **out}, True)
     return EXIT_PASS
@@ -561,7 +586,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_run.add_argument("--no-sibling-profiles", action="store_true", help="Do not auto-include ~/.codex-* sibling profiles")
     p_run.add_argument("--yes", action="store_true", help="Non-interactive mode")
-    p_run.add_argument("--skip-collect", action="store_true", help="Reconcile & build using existing/imported shards")
+    p_run.add_argument(
+        "--skip-collect",
+        action="store_true",
+        help="Skip local collection and merge all shards already present in AIYEAR_HOME/shards (use a fresh --home for imported shards only)",
+    )
     p_run.add_argument("--no-wsl", action="store_true")
     p_run.add_argument("--no-remote-enum", action="store_true")
     p_run.add_argument("--no-identity", action="store_true")
@@ -580,6 +609,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins = sub.add_parser("inspect", help="Inspect unknown log file shape with zero raw values")
     p_ins.add_argument("path", type=str)
     p_ins.add_argument("--shape-only", action="store_true")
+    p_ins.add_argument("--json", action="store_true", default=True)
     p_ins.set_defaults(func=cmd_inspect)
 
     p_mod = sub.add_parser("models", help="Inspect public vs redacted model classifications")

@@ -31,8 +31,8 @@ aiyear discover --year 2026 --json
 # -> Explicitly inform the user of local-log scope limits (deleted/rotated logs, unlinked devices, and web/cloud runs are excluded unless supplied).
 # -> Ask the user whether they have:
 #      (a) additional AI harnesses or secondary accounts (note: ~/.codex-* sibling profiles are auto-included by default; pass --no-sibling-profiles to opt out),
-#      (b) cold-storage / archived log folders (pass repeatable --extra-root <harness>=<path> or set [paths] in aiyear.toml),
-#      (c) other machines to export via `python -m aiyear.probe --offline --year 2026 [--extra-root ...] --out ./export/` + `aiyear import`, or
+#      (b) cold-storage / archived log folders (pass repeatable --extra-root <harness>=<path> for codex, claude_code, opencode, antigravity, pi, or set [paths] in aiyear.toml),
+#      (c) other machines to export via `python -m aiyear.probe --offline --no-identity --year 2026 [--extra-root ...] --out ./export/` + `aiyear import`, or
 #      (d) official web dashboard figures to cross-check via `[[official]]` in aiyear.toml.
 # -> If the user says none or asks you to check for AI traces, inspect ONLY allowlisted AI tool folders/PATH binaries
 #    (metadata/existence only; never read raw logs; use `aiyear inspect --shape-only <path>` for schema inspection).
@@ -50,4 +50,4 @@ aiyear run --year 2026 --yes --json
 ## Dual Input Flow & Supplementing Missing Data
 - If the user provided models, harness names, cold-storage/archive paths, remote hosts, or official web dashboard figures, write an `aiyear.toml` in `AIYEAR_HOME` (never inside the repo) with `[paths]` / `[[official]]` or pass `--extra-root <harness>=<path>`, then run `aiyear run --config <path> --year 2026`.
 - If the user provided nothing, run `aiyear run --year 2026` (`discovery = "auto"`).
-- For offline/unconnected machines, instruct the user to run `python -m aiyear.probe --offline --year 2026 [--config <path>] [--extra-root codex=<path>] --out ./export/` on that machine and import with `aiyear import ./export/`. Note: avoid importing both a multi-machine cold-storage archive and the same machines' individual offline bundles together, as offline ephemeral shards cannot deduplicate across hosts.
+- For offline/unconnected machines, instruct the user to run `python -m aiyear.probe --offline --no-identity --machine-id <tag> --year 2026 [--config <path>] [--extra-root <harness>=<path>] --out ./export/` on that machine and import with `aiyear import ./export/`. Then run `aiyear run --year 2026 --yes` (collects local + merges all shards) or `aiyear run --year 2026 --skip-collect --yes` (skips local collection and merges all shards currently in `AIYEAR_HOME/shards`; use a fresh `--home` for imported shards only). Note: avoid importing both a multi-machine cold-storage archive and the same machines' individual offline bundles together, as offline ephemeral shards cannot deduplicate across hosts.

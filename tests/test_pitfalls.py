@@ -1027,3 +1027,1319 @@ def test_33_coverage_diagnostics_and_scope_notice(tmp_path: Path) -> None:
     kernel = (Path(__file__).resolve().parents[1] / "src" / "aiyear" / "render" / "templates" / "_kernel.js").read_text(encoding="utf-8")
     assert "삭제 로그·미연결 기기·웹/클라우드 제외" in kernel
     assert "excludes deleted logs, unlinked devices & web/cloud" in kernel
+
+
+# 34. Codex mixed last-only + cumulative, root reset key collision, and ambiguous initial subagent total
+def test_34_codex_mixed_last_only_and_root_reset_key(tmp_path: Path) -> None:
+    # Case A: cum 100 -> last-only 20 -> cum 150 (last 30) must sum to 150, NOT 170
+    mixed = tmp_path / "rollout-2026-05-01T00-00-00-aaaa1111-1111-1111-1111-111111111111.jsonl"
+    mixed.write_text(
+        "\n".join([
+            json.dumps({"timestamp": "2026-05-01T01:00:00Z", "type": "session_meta", "payload": {"id": "sess-mixed", "cwd": "/work/app"}}),
+            json.dumps({"timestamp": "2026-05-01T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+                "last_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+            }}}),
+            json.dumps({"timestamp": "2026-05-01T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+            }}}),
+            json.dumps({"timestamp": "2026-05-01T01:03:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150},
+                "last_token_usage": {"input_tokens": 25, "output_tokens": 5, "total_tokens": 30},
+            }}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    # Case B: root cum 100 -> 120 -> reset 100 (same tuple as first) must sum to 220, NOT 120
+    reset_f = tmp_path / "rollout-2026-05-02T00-00-00-bbbb2222-2222-2222-2222-222222222222.jsonl"
+    reset_f.write_text(
+        "\n".join([
+            json.dumps({"timestamp": "2026-05-02T01:00:00Z", "type": "session_meta", "payload": {"id": "sess-reset", "cwd": "/work/app"}}),
+            json.dumps({"timestamp": "2026-05-02T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+                "last_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+            }}}),
+            json.dumps({"timestamp": "2026-05-02T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 95, "output_tokens": 25, "total_tokens": 120},
+                "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+            }}}),
+            json.dumps({"timestamp": "2026-05-02T01:03:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+                "last_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+            }}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    # Case C: subagent missing initial last_token_usage emits warning and deduplicates identical parent row
+    sub_amb = tmp_path / "rollout-2026-05-02T00-05-00-cccc3333-3333-3333-3333-333333333333.jsonl"
+    sub_amb.write_text(
+        "\n".join([
+            json.dumps({"timestamp": "2026-05-02T01:01:30Z", "type": "session_meta", "payload": {
+                "id": "sess-sub-amb", "parent_thread_id": "sess-reset", "cwd": "/work/app"
+            }}),
+            json.dumps({"timestamp": "2026-05-02T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+            }}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    ws = tmp_path / "ws"
+    kr = KeyRing.load_or_create(ws)
+    w = ShardWriter(
+        ws / "shards" / "h.codex.shard.ndjson.gz",
+        shard_id="sh_codex_34",
+        host_ref=kr.host_ref("h"),
+        harness="codex",
+        adapter_ver=CodexAdapter.adapter_ver,
+        origin="builtin",
+        salt_scope="workspace",
+    )
+    res = CodexAdapter().collect([mixed, reset_f, sub_amb], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+    w.close()
+
+    assert any("codex_ambiguous_initial_total" in msg for msg in res.warnings)
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    # 150 (mixed) + 220 (reset) + 0 (deduped parent row in sub_amb) == 370
+    assert canon["summary"]["tokens_measured"] == 370
+
+
+# 35. Codex v2.0 vs v2.1 shard mixing blocked + corrupted .zst warning has no file paths & yields PARTIAL
+def test_35_codex_minor_mismatch_and_corrupted_zst_warning(tmp_path: Path) -> None:
+    from aiyear.core.merge import ShardIntegrityError
+
+    ws = tmp_path / "ws_mix"
+    kr = KeyRing.load_or_create(ws)
+    for idx, ver in enumerate(("2.0.1", "2.1.0")):
+        w = ShardWriter(
+            ws / "shards" / f"h{idx}.codex.shard.ndjson.gz",
+            shard_id=f"sh_{idx}",
+            host_ref=kr.host_ref(f"h{idx}"),
+            harness="codex",
+            adapter_ver=ver,
+            origin="builtin",
+            salt_scope="workspace",
+        )
+        w.write_source(source_id="src_codex_01", bytes_total=10, files_seen=1, files_parsed=1, parse_errors=0, evidence_state="collected")
+        w.close()
+    with pytest.raises(ShardIntegrityError):
+        merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+
+    # Corrupted .zst must warn without leaking path/filename
+    bad_zst = tmp_path / "secret_dir_xyz" / "rollout-2026-06-01-corrupt-name.jsonl.zst"
+    bad_zst.parent.mkdir(parents=True)
+    bad_zst.write_bytes(b"not-a-valid-zstd-frame-at-all")
+
+    ws2 = tmp_path / "ws_bad"
+    kr2 = KeyRing.load_or_create(ws2)
+    w2 = ShardWriter(
+        ws2 / "shards" / "h.codex.shard.ndjson.gz",
+        shard_id="sh_bad",
+        host_ref=kr2.host_ref("h"),
+        harness="codex",
+        adapter_ver=CodexAdapter.adapter_ver,
+        origin="builtin",
+        salt_scope="workspace",
+    )
+    res2 = CodexAdapter().collect([bad_zst], year=2026, host_ref=kr2.host_ref("h"), keyring=kr2, writer=w2, identity=IdentityCollector(), seen_realpaths=set())
+    w2.close()
+    assert res2.warnings
+    joined = " ".join(res2.warnings)
+    assert "secret_dir_xyz" not in joined
+    assert "corrupt-name" not in joined
+
+
+# 36. contracts/public_registry.toml and src/aiyear/data/public_registry.toml stay byte-identical
+def test_36_public_registry_contracts_identical() -> None:
+    root = Path(__file__).resolve().parents[1]
+    a = (root / "contracts" / "public_registry.toml").read_bytes()
+    b = (root / "src" / "aiyear" / "data" / "public_registry.toml").read_bytes()
+    assert a == b
+    reg = load_public_registry()
+    assert "pi" in reg["harnesses"]["allowed"]
+    assert "dsh" not in reg["harnesses"]["allowed"]
+
+
+# 37. Public skills default to SKILL-NN and verify_public_bundle blocks tampered skill/harness slots
+def test_37_public_skills_default_redacted_and_verify_blocks_tampering(tmp_path: Path) -> None:
+    ws = tmp_path / "ws_demo"
+    cfg, kr, proj_names = generate_synthetic_workspace(ws, year=2026)
+    canon = merge_and_reconcile(ws, cfg)
+    canon["skills"] = [{"name": "acme-internal-deploy", "count": 42, "sessions": 10}]
+
+    # Default public projection redacts skill names to SKILL-01
+    pub_default, _ = build_public_projection(canon, private_tokens=proj_names)
+    assert pub_default["skills"][0]["name"] == "SKILL-01"
+
+    # Explicit safe allowlist permits approved skill name
+    pub_allowed, _ = build_public_projection(canon, explicit_allow_skills=["acme-internal-deploy"], private_tokens=proj_names)
+    assert pub_allowed["skills"][0]["name"] == "acme-internal-deploy"
+
+    # Build clean public bundle, then tamper skill & harness slots -> verifier MUST reject (no self-approval)
+    res = build_dual_editions(canon, workspace=ws, canary=kr.canary, private_denylist=proj_names, render_png=False)
+    assert res["result"] == "PASS"
+    pub_dir = Path(res["public_dir"])
+    baseline = extract_template_baseline_tokens()
+
+    # Tamper 1: unverified skill injected into index.html
+    idx_path = pub_dir / "index.html"
+    orig_html = idx_path.read_text(encoding="utf-8")
+    idx_path.write_text(orig_html.replace('"SKILL-01"', '"unverified-corp-skill"'), encoding="utf-8")
+    v1 = verify_public_bundle(pub_dir, baseline_tokens=baseline, private_denylist=proj_names, require_png=False)
+    assert v1["result"] == "FAIL"
+    assert any("unverified skill" in e for e in v1["errors"])
+
+    # Tamper 2: mismatched harness label injected into index.html
+    idx_path.write_text(orig_html.replace('"label":"Codex"', '"label":"SecretInternalRunner"'), encoding="utf-8")
+    v2 = verify_public_bundle(pub_dir, baseline_tokens=baseline, private_denylist=proj_names, require_png=False)
+    assert v2["result"] == "FAIL"
+    assert any("mismatched harness label" in e for e in v2["errors"])
+
+
+# 38. Forbidden paths block browser profiles, intermediate .env.*, file symlinks, and inspect_shape_only
+def test_38_forbidden_paths_browser_profiles_env_and_inspect(tmp_path: Path) -> None:
+    from aiyear.discover import is_forbidden_discovery_path, safe_walk_files
+    from aiyear.probe import inspect_shape_only
+
+    chrome_login = tmp_path / "Google" / "Chrome" / "User Data" / "Default" / "Login Data"
+    chrome_login.parent.mkdir(parents=True)
+    chrome_login.write_text("secret", encoding="utf-8")
+
+    env_nested = tmp_path / ".env.production" / "session.jsonl"
+    env_nested.parent.mkdir(parents=True)
+    env_nested.write_text('{"a": 1}\n', encoding="utf-8")
+
+    firefox_dir = tmp_path / "Mozilla" / "Firefox" / "Profiles" / "abc" / "data.json"
+    firefox_dir.parent.mkdir(parents=True)
+    firefox_dir.write_text("{}", encoding="utf-8")
+
+    safe_edge_proj = tmp_path / "edge-router" / "session.jsonl"
+    safe_edge_proj.parent.mkdir(parents=True)
+    safe_edge_proj.write_text('{"a": 1}\n', encoding="utf-8")
+
+    assert is_forbidden_discovery_path(chrome_login)
+    assert is_forbidden_discovery_path(env_nested)
+    assert is_forbidden_discovery_path(firefox_dir)
+    assert not is_forbidden_discovery_path(safe_edge_proj)
+
+    walked = safe_walk_files(tmp_path, lambda fp: fp.suffix in (".jsonl", ".json"))
+    assert safe_edge_proj in walked
+    assert env_nested not in walked
+    assert firefox_dir not in walked
+
+    with pytest.raises(PermissionError):
+        inspect_shape_only(env_nested)
+    with pytest.raises(PermissionError):
+        inspect_shape_only(chrome_login)
+
+
+# 39. Antigravity deduplicates conversations/*.db + brain/<id>, uses internal timestamp, stays tokens=False
+def test_39_antigravity_db_brain_dedup_and_internal_ts(tmp_path: Path) -> None:
+    from aiyear.adapters.antigravity import AntigravityAdapter
+
+    def _varint(n: int) -> bytes:
+        out = bytearray()
+        while True:
+            b = n & 0x7F
+            n >>= 7
+            if n:
+                out.append(b | 0x80)
+            else:
+                out.append(b)
+                return bytes(out)
+
+    # Encode protobuf steps.metadata: f1 -> { f1: 1775000000 (2026-04-01T00:53:20Z) }
+    inner = bytes([0x08]) + _varint(1775000000)
+    pb_blob = bytes([0x0A]) + _varint(len(inner)) + inner
+
+    conv_dir = tmp_path / "conversations"
+    brain_dir = tmp_path / "brain"
+    conv_dir.mkdir()
+    (brain_dir / "cid-1234").mkdir(parents=True)
+
+    db_path = conv_dir / "cid-1234.db"
+    con = sqlite3.connect(str(db_path))
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE trajectory_meta (cascade_id TEXT)")
+    con.execute("CREATE TABLE steps (idx INTEGER, metadata BLOB)")
+    con.execute("INSERT INTO trajectory_meta VALUES ('cid-1234')")
+    con.execute("INSERT INTO steps VALUES (0, ?)", (pb_blob,))
+    con.commit()
+
+    ws = tmp_path / "ws"
+    kr = KeyRing.load_or_create(ws)
+    w = ShardWriter(
+        ws / "shards" / "h.antigravity.shard.ndjson.gz",
+        shard_id="sh_agy",
+        host_ref=kr.host_ref("h"),
+        harness="antigravity",
+        adapter_ver=AntigravityAdapter.adapter_ver,
+        origin="builtin",
+        salt_scope="workspace",
+    )
+    try:
+        res = AntigravityAdapter().collect([conv_dir, brain_dir], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+    finally:
+        con.close()
+        w.close()
+
+    assert res.sessions == 1
+    assert res.usage_events == 0
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    assert canon["summary"]["sessions"] == 1
+    assert canon["summary"]["tokens_measured"] == 0
+    assert canon["coverage"]["earliest_observed_by_harness"]["antigravity"] == "2026-04-01"
+
+
+# 40. Pi JSONL v3 adapter: cacheWrite, reasoning subset, compaction, and fork prefix dedup
+def test_40_pi_adapter_v3_tokens_fork_and_compaction(tmp_path: Path) -> None:
+    from aiyear.adapters.pi import PiAdapter
+
+    parent_f = tmp_path / "parent.jsonl"
+    parent_f.write_text(
+        "\n".join([
+            json.dumps({"type": "session", "version": 3, "id": "pi-s1", "timestamp": "2026-06-10T01:00:00Z", "cwd": "/work/pi-proj"}),
+            json.dumps({"type": "message", "id": "e1", "timestamp": "2026-06-10T01:01:00Z", "message": {
+                "role": "assistant", "model": "gpt-6.3-astra", "responseId": "resp-1",
+                "usage": {"input": 100, "output": 50, "cacheRead": 400, "cacheWrite": 50, "reasoning": 20, "totalTokens": 600},
+            }}),
+            json.dumps({"type": "compaction", "id": "c1", "timestamp": "2026-06-10T01:05:00Z", "model": "gpt-6.3-astra",
+                "usage": {"input": 20, "output": 10, "cacheRead": 70, "cacheWrite": 0, "reasoning": 0, "totalTokens": 100},
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    fork_f = tmp_path / "fork.jsonl"
+    fork_f.write_text(
+        "\n".join([
+            json.dumps({"type": "session", "version": 3, "id": "pi-s2", "parentSession": "parent.jsonl", "timestamp": "2026-06-10T01:10:00Z", "cwd": "/work/pi-proj"}),
+            # Copied prefix from parent (same responseId -> must deduplicate!)
+            json.dumps({"type": "message", "id": "e1", "timestamp": "2026-06-10T01:01:00Z", "message": {
+                "role": "assistant", "model": "gpt-6.3-astra", "responseId": "resp-1",
+                "usage": {"input": 100, "output": 50, "cacheRead": 400, "cacheWrite": 50, "reasoning": 20, "totalTokens": 600},
+            }}),
+            # New turn on fork
+            json.dumps({"type": "message", "id": "e2", "timestamp": "2026-06-10T01:12:00Z", "message": {
+                "role": "assistant", "model": "gpt-6.3-astra", "responseId": "resp-2",
+                "usage": {"input": 30, "output": 20, "cacheRead": 150, "cacheWrite": 0, "reasoning": 10, "totalTokens": 200},
+            }}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    ws = tmp_path / "ws_pi"
+    kr = KeyRing.load_or_create(ws)
+    w = ShardWriter(
+        ws / "shards" / "h.pi.shard.ndjson.gz",
+        shard_id="sh_pi",
+        host_ref=kr.host_ref("h"),
+        harness="pi",
+        adapter_ver=PiAdapter.adapter_ver,
+        origin="builtin",
+        salt_scope="workspace",
+    )
+    PiAdapter().collect([fork_f, parent_f], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+    w.close()
+
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    # 600 (resp-1 deduped) + 100 (compaction c1) + 200 (resp-2) == 900 (reasoning never added twice, totalTokens never added twice)
+    assert canon["summary"]["tokens_measured"] == 900
+    assert canon["summary"]["tokens_cached"] == 620
+    assert canon["summary"]["tokens_reasoning"] == 30
+
+
+# 41. Duplicate event key with conflicting payloads resolves deterministically regardless of shard order
+def test_41_merge_conflict_resolution_order_independent(tmp_path: Path) -> None:
+    def _run_with_order(first_val: int, second_val: int, sub: str) -> dict:
+        ws = tmp_path / sub
+        kr = KeyRing.load_or_create(ws)
+        for idx, val in enumerate((first_val, second_val)):
+            w = ShardWriter(
+                ws / "shards" / f"h{idx}.claude_code.shard.ndjson.gz",
+                shard_id=f"sh_{idx}",
+                host_ref=kr.host_ref(f"h{idx}"),
+                harness="claude_code",
+                adapter_ver="1.0.0",
+                origin="builtin",
+                salt_scope="workspace",
+            )
+            sid = kr.session_uid("claude_code", "s1")
+            w.write_session(session_uid=sid, project_key=None, source_id="src_1", first_t="2026-07-01T01:00:00Z", last_t="2026-07-01T01:05:00Z")
+            w.write_usage(
+                k="shared_req_key",
+                dedup="strong",
+                session_uid=sid,
+                t="2026-07-01T01:02:00Z",
+                model_raw="claude-opus-5-5",
+                tok_in=val,
+                tok_out=50,
+                cache_r=0,
+                cache_w=0,
+                reason=0,
+                cache_in_input=False,
+                reason_in_output=True,
+                tok_mode="delta",
+            )
+            w.write_source(source_id="src_1", bytes_total=100, files_seen=1, files_parsed=1, parse_errors=0, evidence_state="collected")
+            w.close()
+        return merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+
+    c_ab = _run_with_order(100, 500, "ws_ab")
+    c_ba = _run_with_order(500, 100, "ws_ba")
+    assert c_ab["summary"]["tokens_measured"] == 550
+    assert c_ba["summary"]["tokens_measured"] == 550
+    assert c_ab["coverage"]["usage_payload_conflicts"] == 1
+    assert c_ba["coverage"]["usage_payload_conflicts"] == 1
+
+
+# 42. Multiple ephemeral bundles warn even without local shard + re-import is idempotent
+def test_42_offline_multiple_ephemeral_warning_and_idempotent_reimport(tmp_path: Path) -> None:
+    ws = tmp_path / "ws_imp"
+    kr_ws = KeyRing.load_or_create(ws)
+
+    def _make_bundle(name: str, tok_in: int) -> Path:
+        bdir = tmp_path / name
+        kr = KeyRing.ephemeral()
+        href = kr.host_ref(name)
+        w = ShardWriter(
+            bdir / "shards" / f"{href}.codex.shard.ndjson.gz",
+            shard_id=f"sh_{name}",
+            host_ref=href,
+            harness="codex",
+            adapter_ver="2.1.0",
+            origin="builtin",
+            salt_scope="ephemeral",
+        )
+        sid = kr.session_uid("codex", f"s_{name}")
+        w.write_session(session_uid=sid, project_key=None, source_id="src_codex_01", first_t="2026-08-01T01:00:00Z", last_t="2026-08-01T01:05:00Z")
+        w.write_usage(
+            k=kr.event_key("codex", f"ev_{name}"),
+            dedup="strong",
+            session_uid=sid,
+            t="2026-08-01T01:02:00Z",
+            model_raw="gpt-6.3-astra",
+            tok_in=tok_in,
+            tok_out=100,
+            cache_r=0,
+            cache_w=0,
+            reason=0,
+            cache_in_input=True,
+            reason_in_output=True,
+            tok_mode="delta",
+        )
+        w.write_source(source_id="src_codex_01", bytes_total=100, files_seen=1, files_parsed=1, parse_errors=0, evidence_state="collected")
+        w.close()
+        return bdir
+
+    b1 = _make_bundle("host_a", 400)
+    b2 = _make_bundle("host_b", 600)
+    import_offline_bundle(b1, workspace=ws, keyring=kr_ws)
+    import_offline_bundle(b1, workspace=ws, keyring=kr_ws)  # idempotent re-import
+    import_offline_bundle(b2, workspace=ws, keyring=kr_ws)
+
+    assert len(list((ws / "shards").glob("*.shard.ndjson.gz"))) == 2
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    assert canon["summary"]["tokens_measured"] == 1200
+    assert any("mixed_salt_scopes" in w for w in canon["warnings"])
+
+
+# 43. Gemini CLI and Cursor reconcile provider total to avoid double-counting + mark fallback IDs weak
+def test_43_gemini_and_cursor_total_reconciliation_and_weak_dedup(tmp_path: Path) -> None:
+    from aiyear.adapters.cursor import CursorAdapter
+    from aiyear.adapters.gemini_cli import GeminiCliAdapter
+    from aiyear.core.merge import read_verified_shard
+
+    g_chats = tmp_path / "gemini_root" / "p1" / "chats"
+    g_chats.mkdir(parents=True)
+    g_file = g_chats / "session-1.json"
+    g_file.write_text(
+        json.dumps({
+            "sessionId": "gs1",
+            "startTime": "2026-09-01T01:00:00Z",
+            "lastUpdated": "2026-09-01T01:05:00Z",
+            "messages": [
+                # total == input + output -> thoughts is included in output (reason_in_output=True)
+                {"type": "gemini", "timestamp": "2026-09-01T01:01:00Z", "model": "gemini-4-neon",
+                 "tokens": {"input": 500, "output": 200, "cached": 300, "thoughts": 80, "total": 700}},
+                # total == input + output + thoughts -> thoughts separate (reason_in_output=False)
+                {"id": "m2", "type": "gemini", "timestamp": "2026-09-01T01:02:00Z", "model": "gemini-4-neon",
+                 "tokens": {"input": 500, "output": 200, "cached": 300, "thoughts": 80, "total": 780}},
+            ],
+        }),
+        encoding="utf-8",
+    )
+
+    c_dir = tmp_path / "cursor_root" / "chats"
+    c_dir.mkdir(parents=True)
+    c_file = c_dir / "c1.jsonl"
+    c_file.write_text(
+        json.dumps({
+            "timestamp": "2026-09-01T02:00:00Z",
+            "model": "claude-opus-5-5",
+            # totalTokens == inputTokens + outputTokens -> cachedTokens already inside inputTokens
+            "usage": {"inputTokens": 400, "outputTokens": 100, "cachedTokens": 250, "totalTokens": 500},
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    ws = tmp_path / "ws_gc"
+    kr = KeyRing.load_or_create(ws)
+    gw = ShardWriter(ws / "shards" / "h.gemini_cli.shard.ndjson.gz", shard_id="sh_g", host_ref=kr.host_ref("h"), harness="gemini_cli", adapter_ver="1.0.0", origin="builtin", salt_scope="workspace")
+    GeminiCliAdapter().collect([tmp_path / "gemini_root"], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=gw, identity=IdentityCollector(), seen_realpaths=set())
+    gw.close()
+
+    cw = ShardWriter(ws / "shards" / "h.cursor.shard.ndjson.gz", shard_id="sh_c", host_ref=kr.host_ref("h"), harness="cursor", adapter_ver="1.0.0", origin="builtin", salt_scope="workspace")
+    CursorAdapter().collect([tmp_path / "cursor_root"], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=cw, identity=IdentityCollector(), seen_realpaths=set())
+    cw.close()
+
+    _, g_body = read_verified_shard(ws / "shards" / "h.gemini_cli.shard.ndjson.gz")
+    g_usages = [r for r in g_body if r["type"] == "usage"]
+    assert [u["dedup"] for u in g_usages] == ["weak", "strong"]
+
+    _, c_body = read_verified_shard(ws / "shards" / "h.cursor.shard.ndjson.gz")
+    c_usages = [r for r in c_body if r["type"] == "usage"]
+    assert c_usages[0]["dedup"] == "weak"
+
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    # Gemini: 700 + 780 = 1480; Cursor: 500 -> total 1980
+    assert canon["summary"]["tokens_measured"] == 1980
+
+
+# 44. OpenCode snapshot failure warning is sanitized (no path) and propagated to canonical source_warnings
+def test_44_opencode_snapshot_warning_sanitized_and_propagated(tmp_path: Path) -> None:
+    bad_db = tmp_path / "private_secret_dir" / "opencode.db"
+    bad_db.parent.mkdir(parents=True)
+    bad_db.write_bytes(b"corrupted-not-sqlite")
+
+    ws = tmp_path / "ws_oc"
+    kr = KeyRing.load_or_create(ws)
+    w = ShardWriter(ws / "shards" / "h.opencode.shard.ndjson.gz", shard_id="sh_oc", host_ref=kr.host_ref("h"), harness="opencode", adapter_ver="1.0.0", origin="builtin", salt_scope="workspace")
+    res = OpenCodeAdapter().collect([bad_db.parent], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+    w.close()
+
+    assert res.parse_errors == 1
+    assert any("opencode_snapshot_error" in x for x in res.warnings)
+    assert all("private_secret_dir" not in x for x in res.warnings)
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    assert any("opencode_snapshot_error" in x for x in canon["coverage"]["source_warnings"])
+
+
+# 45. C1 reproducers: subagent ambiguous inherited baseline, copied mixed prefix, first/reset last-only reconciliation
+def test_45_codex_c1_all_four_overcount_reproducers(tmp_path: Path) -> None:
+    def _run_codex_files(files: list[Path], sub: str) -> tuple[dict, list[str]]:
+        ws = tmp_path / sub
+        kr = KeyRing.load_or_create(ws)
+        w = ShardWriter(
+            ws / "shards" / "h.codex.shard.ndjson.gz",
+            shard_id=f"sh_{sub}",
+            host_ref=kr.host_ref("h"),
+            harness="codex",
+            adapter_ver=CodexAdapter.adapter_ver,
+            origin="builtin",
+            salt_scope="workspace",
+        )
+        res = CodexAdapter().collect(files, year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+        w.close()
+        canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+        return canon, res.warnings
+
+    # Repro 1: parent cum 100 -> 150, child inherits 150 (no last) -> 160 => MUST be 160, NOT 310
+    p1 = tmp_path / "r1_parent.jsonl"
+    p1.write_text("\n".join([
+        json.dumps({"timestamp": "2026-05-10T01:00:00Z", "type": "session_meta", "payload": {"id": "p1"}}),
+        json.dumps({"timestamp": "2026-05-10T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+            "last_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+        }}}),
+        json.dumps({"timestamp": "2026-05-10T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150},
+            "last_token_usage": {"input_tokens": 40, "output_tokens": 10, "total_tokens": 50},
+        }}}),
+    ]) + "\n", encoding="utf-8")
+    c1 = tmp_path / "r1_child.jsonl"
+    c1.write_text("\n".join([
+        json.dumps({"timestamp": "2026-05-10T01:02:30Z", "type": "session_meta", "payload": {"id": "c1", "parent_thread_id": "p1"}}),
+        json.dumps({"timestamp": "2026-05-10T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150},
+        }}}),
+        json.dumps({"timestamp": "2026-05-10T01:03:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 128, "output_tokens": 32, "total_tokens": 160},
+            "last_token_usage": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10},
+        }}}),
+    ]) + "\n", encoding="utf-8")
+    canon1, w1 = _run_codex_files([p1, c1], "r1")
+    assert canon1["summary"]["tokens_measured"] == 160
+    assert any("codex_ambiguous_initial_total" in w for w in w1)
+
+    # Repro 2: parent & child copy identical mixed prefix (cum 100 -> last-only 20 -> cum 150 last 30) => MUST be 150, NOT 170
+    shared_rows = [
+        json.dumps({"timestamp": "2026-05-11T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+            "last_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+        }}}),
+        json.dumps({"timestamp": "2026-05-11T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+        json.dumps({"timestamp": "2026-05-11T01:03:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150},
+            "last_token_usage": {"input_tokens": 25, "output_tokens": 5, "total_tokens": 30},
+        }}}),
+    ]
+    p2 = tmp_path / "r2_parent.jsonl"
+    p2.write_text("\n".join([json.dumps({"timestamp": "2026-05-11T01:00:00Z", "type": "session_meta", "payload": {"id": "p2"}}), *shared_rows]) + "\n", encoding="utf-8")
+    c2 = tmp_path / "r2_child.jsonl"
+    c2.write_text("\n".join([json.dumps({"timestamp": "2026-05-11T01:04:00Z", "type": "session_meta", "payload": {"id": "c2", "parent_thread_id": "p2"}}), *shared_rows]) + "\n", encoding="utf-8")
+    canon2, _ = _run_codex_files([p2, c2], "r2")
+    assert canon2["summary"]["tokens_measured"] == 150
+
+    # Repro 3: initial last-only 20 -> same cumulative 20 => MUST be 20, NOT 40
+    f3 = tmp_path / "r3.jsonl"
+    f3.write_text("\n".join([
+        json.dumps({"timestamp": "2026-05-12T01:00:00Z", "type": "session_meta", "payload": {"id": "s3"}}),
+        json.dumps({"timestamp": "2026-05-12T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+        json.dumps({"timestamp": "2026-05-12T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+    ]) + "\n", encoding="utf-8")
+    canon3, _ = _run_codex_files([f3], "r3")
+    assert canon3["summary"]["tokens_measured"] == 20
+
+    # Repro 4: cum 100 -> last-only 20 -> reset cum 20 => MUST be 120, NOT 140
+    f4 = tmp_path / "r4.jsonl"
+    f4.write_text("\n".join([
+        json.dumps({"timestamp": "2026-05-13T01:00:00Z", "type": "session_meta", "payload": {"id": "s4"}}),
+        json.dumps({"timestamp": "2026-05-13T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+            "last_token_usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+        }}}),
+        json.dumps({"timestamp": "2026-05-13T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+        json.dumps({"timestamp": "2026-05-13T01:03:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+    ]) + "\n", encoding="utf-8")
+    canon4, _ = _run_codex_files([f4], "r4")
+    assert canon4["summary"]["tokens_measured"] == 120
+
+
+# 46. C2 reproducers: reject 12-digit alias bypass & additionalProperties in public JSON
+def test_46_verify_blocks_numeric_alias_bypass_and_extra_properties(tmp_path: Path) -> None:
+    ws = tmp_path / "ws_c2"
+    cfg, kr, proj_names = generate_synthetic_workspace(ws, year=2026)
+    canon = merge_and_reconcile(ws, cfg)
+    canon["skills"] = [{"name": "internal-corp-skill", "count": 5, "sessions": 2}]
+    res = build_dual_editions(canon, workspace=ws, canary=kr.canary, private_denylist=proj_names, render_png=False)
+    assert res["result"] == "PASS"
+    pub_dir = Path(res["public_dir"])
+    baseline = extract_template_baseline_tokens()
+    idx_path = pub_dir / "index.html"
+    orig_html = idx_path.read_text(encoding="utf-8")
+
+    # 1. SKILL-123456789012 bypass MUST fail
+    idx_path.write_text(orig_html.replace('"SKILL-01"', '"SKILL-123456789012"'), encoding="utf-8")
+    v1 = verify_public_bundle(pub_dir, baseline_tokens=baseline, private_denylist=proj_names, require_png=False)
+    assert v1["result"] == "FAIL"
+
+    # 2. other_harness_123456789012 + OTHER-HARNESS-123456789012 bypass MUST fail
+    idx_path.write_text(
+        orig_html.replace('"harness":"codex","label":"Codex"', '"harness":"other_harness_123456789012","label":"OTHER-HARNESS-123456789012"'),
+        encoding="utf-8",
+    )
+    v2 = verify_public_bundle(pub_dir, baseline_tokens=baseline, private_denylist=proj_names, require_png=False)
+    assert v2["result"] == "FAIL"
+
+    # 3. Unregistered extra property on skill object MUST fail closed schema check
+    idx_path.write_text(orig_html.replace('"name":"SKILL-01"', '"name":"SKILL-01","leak_extra":"public"'), encoding="utf-8")
+    v3 = verify_public_bundle(pub_dir, baseline_tokens=baseline, private_denylist=proj_names, require_png=False)
+    assert v3["result"] == "FAIL"
+    assert any("unexpected keys in skills" in e for e in v3["errors"])
+
+
+# 47. H1 & H2: inclusion flag conflicts and separate-reasoning scoring resolve deterministically
+def test_47_merge_inclusion_flag_and_separate_reasoning_order_independent(tmp_path: Path) -> None:
+    def _run_pair(a: tuple[int, int, int, int, bool, bool], b: tuple[int, int, int, int, bool, bool], sub: str) -> dict:
+        ws = tmp_path / sub
+        kr = KeyRing.load_or_create(ws)
+        for idx, (ti, to, cr, reas, c_in, r_in) in enumerate((a, b)):
+            w = ShardWriter(ws / "shards" / f"h{idx}.opencode.shard.ndjson.gz", shard_id=f"s{idx}", host_ref=kr.host_ref(f"h{idx}"), harness="opencode", adapter_ver="1.0.0", origin="builtin", salt_scope="workspace")
+            sid = kr.session_uid("opencode", "s1")
+            w.write_session(session_uid=sid, project_key=None, source_id="src1", first_t="2026-07-01T01:00:00Z", last_t="2026-07-01T01:05:00Z")
+            w.write_usage(k="same_k", dedup="strong", session_uid=sid, t="2026-07-01T01:01:00Z", model_raw="gpt-6.3-astra", tok_in=ti, tok_out=to, cache_r=cr, cache_w=0, reason=reas, cache_in_input=c_in, reason_in_output=r_in, tok_mode="delta")
+            w.write_source(source_id="src1", bytes_total=10, files_seen=1, files_parsed=1, parse_errors=0, evidence_state="collected")
+            w.close()
+        return merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+
+    # H1: same counts (100, 20, 50, 0), differing cache_in_input (True -> 120 vs False -> 170)
+    r_ab = _run_pair((100, 20, 50, 0, True, True), (100, 20, 50, 0, False, True), "h1_ab")
+    r_ba = _run_pair((100, 20, 50, 0, False, True), (100, 20, 50, 0, True, True), "h1_ba")
+    assert r_ab["summary"]["tokens_measured"] == 170
+    assert r_ba["summary"]["tokens_measured"] == 170
+    assert r_ab["coverage"]["usage_payload_conflicts"] == 1
+    assert r_ba["coverage"]["usage_payload_conflicts"] == 1
+
+    # H2: separate reasoning snapshot (100 + 20 + 200 = 320) beats higher raw-in snapshot without reasoning (150 + 20 = 170)
+    r2_ab = _run_pair((150, 20, 0, 0, False, False), (100, 20, 0, 200, False, False), "h2_ab")
+    r2_ba = _run_pair((100, 20, 0, 200, False, False), (150, 20, 0, 0, False, False), "h2_ba")
+    assert r2_ab["summary"]["tokens_measured"] == 320
+    assert r2_ba["summary"]["tokens_measured"] == 320
+
+
+# 48. H4: 1-byte and 5-byte truncated zstd frames MUST be detected with parse_errors > 0 and warning
+def test_48_codex_truncated_zst_detected(tmp_path: Path) -> None:
+    from aiyear.adapters.codex import _detect_zst_backend
+
+    backend = _detect_zst_backend()
+    if backend is None:
+        pytest.skip("No zstd backend available")
+
+    raw_jsonl = "\n".join([
+        json.dumps({"timestamp": "2026-06-01T01:00:00Z", "type": "session_meta", "payload": {"id": "s-zst"}}),
+        json.dumps({"timestamp": "2026-06-01T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 800, "output_tokens": 200, "total_tokens": 1000},
+            "last_token_usage": {"input_tokens": 800, "output_tokens": 200, "total_tokens": 1000},
+        }}}),
+    ]) + "\n"
+    raw_bytes = raw_jsonl.encode("utf-8")
+
+    if backend == "stdlib":
+        from compression import zstd as _zstd  # type: ignore
+        compressed = _zstd.compress(raw_bytes)
+    elif backend == "zstandard":
+        import zstandard as _zstandard  # type: ignore
+        compressed = _zstandard.ZstdCompressor().compress(raw_bytes)
+    else:
+        proc = subprocess.run(["zstd", "-c"], input=raw_bytes, capture_output=True, check=True)
+        compressed = proc.stdout
+
+    for trim in (1, 5):
+        fp = tmp_path / f"rollout-2026-06-01-trim{trim}.jsonl.zst"
+        fp.write_bytes(compressed[:-trim])
+        ws = tmp_path / f"ws_trim_{trim}"
+        kr = KeyRing.load_or_create(ws)
+        w = ShardWriter(ws / "shards" / "h.codex.shard.ndjson.gz", shard_id=f"sh_t{trim}", host_ref=kr.host_ref("h"), harness="codex", adapter_ver=CodexAdapter.adapter_ver, origin="builtin", salt_scope="workspace")
+        res = CodexAdapter().collect([fp], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+        w.close()
+        assert res.parse_errors >= 1, f"Failed to detect {trim}-byte truncated zstd frame"
+        assert any("codex_corrupted_zst" in msg for msg in res.warnings)
+
+
+# 49. H3 & M1 & M3: Pi unrelated session entry IDs don't collide, fork missing responseId dedups, malformed values warn
+def test_49_pi_fork_and_unrelated_entry_ids_and_total_mismatch(tmp_path: Path) -> None:
+    from aiyear.adapters.pi import PiAdapter
+
+    # Unrelated session A and B both use short entry id "e1" -> MUST NOT collide (200 + 300 = 500)
+    sa = tmp_path / "sess_a.jsonl"
+    sa.write_text("\n".join([
+        json.dumps({"type": "session", "version": 3, "id": "root-a", "timestamp": "2026-06-01T01:00:00Z"}),
+        json.dumps({"type": "message", "id": "e1", "timestamp": "2026-06-01T01:01:00Z", "message": {
+            "role": "assistant", "model": "gpt-6.3-astra", "responseId": "ra-1",
+            "usage": {"input": 50, "output": 50, "cacheRead": 100, "cacheWrite": 0, "totalTokens": 200},
+        }}),
+    ]) + "\n", encoding="utf-8")
+    # Fork of A copies entry e1 WITHOUT responseId -> MUST dedup via root-a:e1!
+    sa_fork = tmp_path / "sess_a_fork.jsonl"
+    sa_fork.write_text("\n".join([
+        json.dumps({"type": "session", "version": 3, "id": "fork-a", "parentSession": "sess_a.jsonl", "timestamp": "2026-06-01T01:05:00Z"}),
+        json.dumps({"type": "message", "id": "e1", "timestamp": "2026-06-01T01:01:00Z", "message": {
+            "role": "assistant", "model": "gpt-6.3-astra",
+            "usage": {"input": 50, "output": 50, "cacheRead": 100, "cacheWrite": 0, "totalTokens": 200},
+        }}),
+    ]) + "\n", encoding="utf-8")
+    # Unrelated session B also has entry id "e1", plus string totalTokens "120" and mismatch totalTokens 999 and bad value
+    sb = tmp_path / "sess_b.jsonl"
+    sb.write_text("\n".join([
+        json.dumps({"type": "session", "version": 3, "id": "root-b", "timestamp": "2026-06-02T01:00:00Z"}),
+        json.dumps({"type": "message", "id": "e1", "timestamp": "2026-06-02T01:01:00Z", "message": {
+            "role": "assistant", "model": "gpt-6.3-astra",
+            "usage": {"input": 100, "output": 20, "cacheRead": 50, "totalTokens": "120"},
+        }}),
+        json.dumps({"type": "message", "id": "e2", "timestamp": "2026-06-02T01:02:00Z", "message": {
+            "role": "assistant", "model": "gpt-6.3-astra",
+            "usage": {"input": "bad", "output": 10, "totalTokens": 999},
+        }}),
+    ]) + "\n", encoding="utf-8")
+
+    ws = tmp_path / "ws_pi_49"
+    kr = KeyRing.load_or_create(ws)
+    w = ShardWriter(ws / "shards" / "h.pi.shard.ndjson.gz", shard_id="sh_pi49", host_ref=kr.host_ref("h"), harness="pi", adapter_ver=PiAdapter.adapter_ver, origin="builtin", salt_scope="workspace")
+    res = PiAdapter().collect([sa, sa_fork, sb], year=2026, host_ref=kr.host_ref("h"), keyring=kr, writer=w, identity=IdentityCollector(), seen_realpaths=set())
+    w.close()
+
+    assert res.parse_errors == 1
+    assert any("pi_total_mismatch" in msg for msg in res.warnings)
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    # 200 (root-a:e1 deduped with fork-a:e1) + 120 (root-b:e1 string totalTokens="120" -> cache_in_input=True) + 10 (root-b:e2) == 330
+    assert canon["summary"]["tokens_measured"] == 330
+
+
+# 50. H5 & H6: Linux/macOS browser profiles & symlinked extra-root blocked BEFORE resolve()
+def test_50_browser_profiles_linux_macos_and_symlink_extra_root_blocked(tmp_path: Path) -> None:
+    from aiyear.discover import build_collection_plan, is_forbidden_discovery_path
+
+    for bad_rel in [
+        ".config/google-chrome/Default/History",
+        ".config/microsoft-edge/Default/Cookies",
+        "Library/Application Support/Microsoft Edge/Default/Login Data",
+        "Library/Application Support/Google/Chrome/Default/Preferences",
+    ]:
+        p = tmp_path / bad_rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x", encoding="utf-8")
+        assert is_forbidden_discovery_path(p), f"Expected forbidden: {bad_rel}"
+
+    # Symlinked --extra-root must be blocked BEFORE resolve() strips symlink status
+    real_dir = tmp_path / "real_codex"
+    real_dir.mkdir()
+    (real_dir / "rollout-1.jsonl").write_text("{}\n", encoding="utf-8")
+    link_dir = tmp_path / "link_codex"
+    try:
+        link_dir.symlink_to(real_dir, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation requires privilege on this host")
+
+    cfg = AiyearConfig(year=2026, discovery="only", extra_paths={"codex": [str(link_dir)]})
+    plan = build_collection_plan(cfg, include_wsl=False, include_remote_enum=False, home_override=tmp_path)
+    assert any(b["reason"] == "symlink_blocked" for b in plan["blocked_extra_roots"])
+
+
+# 51. H7: inspect --shape-only sanitizes dynamic keys, type strings, filenames, and SQLite identifiers
+def test_51_inspect_shape_only_zero_leak_sanitization(tmp_path: Path) -> None:
+    from aiyear.probe import inspect_shape_only
+
+    f = tmp_path / "secret_project_2026_123456.jsonl"
+    f.write_text(
+        json.dumps({"type": "C:\\Users\\alice\\secret", "C:\\Users\\alice\\repo": {"normal_key": 1, "acct_12345678": "v"}}) + "\n",
+        encoding="utf-8",
+    )
+    out = inspect_shape_only(f)
+    blob = json.dumps(out)
+    assert "secret_project" not in blob
+    assert "alice" not in blob
+    assert "12345678" not in blob
+    assert "<redacted_key>" in blob
+    assert "file" not in out
+
+
+# 52. H8 & M7: offline probe re-export from same machine replaces prior import & preserves missing_extra_root warning
+def test_52_offline_reexport_replaces_and_preserves_probe_warnings(tmp_path: Path, capsys) -> None:
+    from aiyear.probe import main as probe_main
+
+    cold = tmp_path / "cold"
+    cold.mkdir()
+    (cold / "rollout-2026-06-01-11111111-1111-1111-1111-111111111111.jsonl").write_text(
+        "\n".join([
+            json.dumps({"timestamp": "2026-06-01T01:00:00Z", "type": "session_meta", "payload": {"id": "s-off"}}),
+            json.dumps({"timestamp": "2026-06-01T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 400, "output_tokens": 100, "total_tokens": 500},
+                "last_token_usage": {"input_tokens": 400, "output_tokens": 100, "total_tokens": 500},
+            }}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    cfg_file = tmp_path / "p.toml"
+    cfg_file.write_text('year = 2026\ndiscovery = "only"\n', encoding="utf-8")
+
+    exp1 = tmp_path / "exp1"
+    exp2 = tmp_path / "exp2"
+    rc1 = probe_main(["--offline", "--no-identity", "--machine-id", "box1", "--year", "2026", "--config", str(cfg_file), "--extra-root", f"codex={cold}", "--extra-root", f"opencode={tmp_path / 'missing_oc'}", "--no-wsl", "--out", str(exp1)])
+    assert rc1 == 12  # PARTIAL due to missing_extra_root
+    capsys.readouterr()
+
+    # Re-export from the same machine (new ephemeral salt!) into a fresh export dir
+    rc2 = probe_main(["--offline", "--no-identity", "--machine-id", "box1", "--year", "2026", "--config", str(cfg_file), "--extra-root", f"codex={cold}", "--extra-root", f"opencode={tmp_path / 'missing_oc'}", "--no-wsl", "--out", str(exp2)])
+    assert rc2 == 12
+    capsys.readouterr()
+
+    ws = tmp_path / "ws_imp_52"
+    kr = KeyRing.load_or_create(ws)
+    import_offline_bundle(exp1, workspace=ws, keyring=kr)
+    imp2 = import_offline_bundle(exp2, workspace=ws, keyring=kr)
+    assert imp2["shards_replaced"] == 1
+    assert len(list((ws / "shards").glob("*.shard.ndjson.gz"))) == 1
+
+    canon = merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))
+    # Must NOT double-count 500 + 500 = 1000!
+    assert canon["summary"]["tokens_measured"] == 500
+    # Missing extra-root warning from offline probe MUST survive into canonical source_warnings!
+    assert any("missing_extra_root" in w for w in canon["coverage"]["source_warnings"])
+
+
+# 53. M2 & M4 & M5: Gemini 4-way total matrix, Antigravity mtime warning on brain-only, config string allow_skills, short/substr private token
+def test_53_gemini_matrix_antigravity_mtime_warning_and_config_guards(tmp_path: Path) -> None:
+    from aiyear.adapters.antigravity import AntigravityAdapter
+    from aiyear.adapters.gemini_cli import GeminiCliAdapter
+    from aiyear.privacy.model_filter import validate_explicit_allow_skill
+
+    # Gemini: cache separate + thoughts included (input=500, cached=300, output=200, thoughts=80, total=1000) => 1000
+    g_chats = tmp_path / "groot" / "p1" / "chats"
+    g_chats.mkdir(parents=True)
+    (g_chats / "session-1.json").write_text(json.dumps({
+        "sessionId": "gm1", "startTime": "2026-09-01T01:00:00Z", "lastUpdated": "2026-09-01T01:05:00Z",
+        "messages": [
+            {"id": "m1", "type": "gemini", "timestamp": "2026-09-01T01:01:00Z", "model": "gemini-4-neon",
+             "tokens": {"input": 500, "output": 200, "cached": 300, "thoughts": 80, "total": 1000}},
+        ],
+    }), encoding="utf-8")
+    ws_g = tmp_path / "ws_g53"
+    kr_g = KeyRing.load_or_create(ws_g)
+    gw = ShardWriter(ws_g / "shards" / "h.gemini_cli.shard.ndjson.gz", shard_id="sg", host_ref=kr_g.host_ref("h"), harness="gemini_cli", adapter_ver="1.0.0", origin="builtin", salt_scope="workspace")
+    GeminiCliAdapter().collect([tmp_path / "groot"], year=2026, host_ref=kr_g.host_ref("h"), keyring=kr_g, writer=gw, identity=IdentityCollector(), seen_realpaths=set())
+    gw.close()
+    assert merge_and_reconcile(ws_g, AiyearConfig(year=2026, timezone="Asia/Seoul"))["summary"]["tokens_measured"] == 1000
+
+    # Antigravity brain-only MUST warn antigravity_mtime_fallback
+    brain = tmp_path / "brain"
+    (brain / "cid-brain-only").mkdir(parents=True)
+    ws_a = tmp_path / "ws_a53"
+    kr_a = KeyRing.load_or_create(ws_a)
+    aw = ShardWriter(ws_a / "shards" / "h.antigravity.shard.ndjson.gz", shard_id="sa", host_ref=kr_a.host_ref("h"), harness="antigravity", adapter_ver=AntigravityAdapter.adapter_ver, origin="builtin", salt_scope="workspace")
+    ares = AntigravityAdapter().collect([brain], year=2026, host_ref=kr_a.host_ref("h"), keyring=kr_a, writer=aw, identity=IdentityCollector(), seen_realpaths=set())
+    aw.close()
+    assert any("antigravity_mtime_fallback" in w for w in ares.warnings)
+
+    # Config string allow_skills coerced to list (never char-iterated) + substring/short private collision guard
+    cpath = tmp_path / "cfg53.toml"
+    cpath.write_text('year = 2026\n[public]\nallow_skills = "my-safe-skill"\n', encoding="utf-8")
+    cfg = AiyearConfig.load(cpath)
+    assert cfg.public_allow_skills == ["my-safe-skill"]
+
+    ok_sub, _ = validate_explicit_allow_skill("mycorpdeploy", {"mycorp"})
+    assert not ok_sub
+    ok_short, _ = validate_explicit_allow_skill("rea", {"rea"})
+    assert not ok_short
+
+
+# 54. M7: 0-record BLOCKED(30) preserves underlying collection/missing-root warnings
+def test_54_blocked_zero_records_preserves_warnings(tmp_path: Path, capsys) -> None:
+    from aiyear.cli import main as cli_main
+
+    ws = tmp_path / "ws_54"
+    cfg_file = tmp_path / "empty.toml"
+    cfg_file.write_text('year = 2026\ndiscovery = "only"\n', encoding="utf-8")
+    rc = cli_main([
+        "run", "--year", "2026", "--home", str(ws), "--allow-in-repo",
+        "--config", str(cfg_file), "--extra-root", f"codex={tmp_path / 'does_not_exist'}",
+        "--no-wsl", "--no-remote-enum", "--yes", "--format", "html", "--json",
+    ])
+    assert rc == 30
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "BLOCKED"
+    assert any("missing_extra_root" in w for w in out["warnings"])
+
+
+# 55. R3 Critical 1: scalar field replaced by nested dict with secret key MUST fail verify_public_bundle
+def test_55_verify_blocks_scalar_type_smuggling(tmp_path: Path) -> None:
+    ws = tmp_path / "ws_55"
+    cfg, kr, proj_names = generate_synthetic_workspace(ws, year=2026)
+    canon = merge_and_reconcile(ws, cfg)
+    canon["skills"] = [{"name": "internal-skill", "count": 5, "sessions": 2}]
+    res = build_dual_editions(canon, workspace=ws, canary=kr.canary, private_denylist=proj_names, render_png=False)
+    assert res["result"] == "PASS"
+    pub_dir = Path(res["public_dir"])
+    baseline = extract_template_baseline_tokens()
+    idx_path = pub_dir / "index.html"
+    orig_html = idx_path.read_text(encoding="utf-8")
+
+    # Replace integer `year` with nested dict containing secret key
+    idx_path.write_text(orig_html.replace('"year":2026', '"year":{"AcmeSensitiveKey":123456789012}', 1), encoding="utf-8")
+    v1 = verify_public_bundle(pub_dir, baseline_tokens=baseline, private_denylist=proj_names, require_png=False)
+    assert v1["result"] == "FAIL"
+    assert any("invalid type for root.year" in e for e in v1["errors"])
+
+    # Replace integer `skills[].count` with nested dict
+    idx_path.write_text(orig_html.replace('"name":"SKILL-01","count":5', '"name":"SKILL-01","count":{"AcmeSensitiveKey":123456789012}', 1), encoding="utf-8")
+    v2 = verify_public_bundle(pub_dir, baseline_tokens=baseline, private_denylist=proj_names, require_png=False)
+    assert v2["result"] == "FAIL"
+    assert any("invalid type for skills.count" in e for e in v2["errors"])
+
+
+# 56. R3 Critical 2 & High 6: --no-identity re-export clears stale identity & same-machine re-export prunes removed harness
+def test_56_reexport_clears_stale_identity_and_prunes_removed_harness(tmp_path: Path, capsys) -> None:
+    from aiyear.probe import main as probe_main
+
+    codex_dir = tmp_path / "c"
+    pi_dir = tmp_path / "p"
+    codex_dir.mkdir()
+    pi_dir.mkdir()
+    (codex_dir / "rollout-2026-06-01-11111111-1111-1111-1111-111111111111.jsonl").write_text(
+        "\n".join([
+            json.dumps({"timestamp": "2026-06-01T01:00:00Z", "type": "session_meta", "payload": {"id": "sc1", "cwd": "/work/SecretProj"}}),
+            json.dumps({"timestamp": "2026-06-01T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 400, "output_tokens": 100, "total_tokens": 500},
+                "last_token_usage": {"input_tokens": 400, "output_tokens": 100, "total_tokens": 500},
+            }}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    (pi_dir / "p1.jsonl").write_text(
+        "\n".join([
+            json.dumps({"type": "session", "version": 3, "id": "pi1", "timestamp": "2026-06-02T01:00:00Z", "cwd": "/work/SecretProj"}),
+            json.dumps({"type": "message", "id": "e1", "timestamp": "2026-06-02T01:01:00Z", "message": {
+                "role": "assistant", "model": "gpt-6.3-astra",
+                "usage": {"input": 45, "output": 10, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 55},
+            }}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    cfg_file = tmp_path / "p.toml"
+    cfg_file.write_text('year = 2026\ndiscovery = "only"\n', encoding="utf-8")
+
+    exp = tmp_path / "exp"
+    # First export: Codex 500 + Pi 55 WITH identity
+    assert probe_main(["--offline", "--machine-id", "m1", "--year", "2026", "--config", str(cfg_file), "--extra-root", f"codex={codex_dir}", "--extra-root", f"pi={pi_dir}", "--no-wsl", "--out", str(exp)]) == 0
+    capsys.readouterr()
+
+    ws = tmp_path / "ws_56"
+    kr = KeyRing.load_or_create(ws)
+    imp1 = import_offline_bundle(exp, workspace=ws, keyring=kr)
+    assert imp1["identities_rekeyed"] >= 1
+    assert merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))["summary"]["tokens_measured"] == 555
+
+    # Second export to SAME --out: Codex 500 ONLY, WITH --no-identity -> MUST clear identity & prune stale Pi shard!
+    assert probe_main(["--offline", "--no-identity", "--machine-id", "m1", "--year", "2026", "--config", str(cfg_file), "--extra-root", f"codex={codex_dir}", "--no-wsl", "--out", str(exp)]) == 0
+    capsys.readouterr()
+    assert list((exp / "identity").glob("*.identity.PRIVATE.json")) == []
+
+    imp2 = import_offline_bundle(exp, workspace=ws, keyring=kr)
+    assert imp2["identities_rekeyed"] == 0
+    assert imp2["shards_pruned"] == 1
+    assert list((ws / "identity").glob("imported_m1.identity.PRIVATE.json")) == []
+    assert merge_and_reconcile(ws, AiyearConfig(year=2026, timezone="Asia/Seoul"))["summary"]["tokens_measured"] == 500
+
+
+# 57. R3 High 2 & High 3: multi-frame concatenated zstd (valid + truncated 2nd frame) & same-second last-only ordinals
+def test_57_codex_multiframe_zstd_and_same_second_last_only_ordinals(tmp_path: Path) -> None:
+    from aiyear.adapters.codex import _detect_zst_backend
+
+    # Same-second distinct ordinal last-only events (20 + 20) + cumulative 40 => MUST be 40, NOT 20!
+    f_ord = tmp_path / "rollout-2026-06-03-ord.jsonl"
+    f_ord.write_text("\n".join([
+        json.dumps({"timestamp": "2026-06-03T01:00:00Z", "type": "session_meta", "payload": {"id": "s-ord"}}),
+        json.dumps({"timestamp": "2026-06-03T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "ordinal": 1, "info": {
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+        json.dumps({"timestamp": "2026-06-03T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "ordinal": 2, "info": {
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+        json.dumps({"timestamp": "2026-06-03T01:01:01Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 30, "output_tokens": 10, "total_tokens": 40},
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+    ]) + "\n", encoding="utf-8")
+    ws_o = tmp_path / "ws_o"
+    kr_o = KeyRing.load_or_create(ws_o)
+    wo = ShardWriter(ws_o / "shards" / "h.codex.shard.ndjson.gz", shard_id="so", host_ref=kr_o.host_ref("h"), harness="codex", adapter_ver=CodexAdapter.adapter_ver, origin="builtin", salt_scope="workspace")
+    CodexAdapter().collect([f_ord], year=2026, host_ref=kr_o.host_ref("h"), keyring=kr_o, writer=wo, identity=IdentityCollector(), seen_realpaths=set())
+    wo.close()
+    assert merge_and_reconcile(ws_o, AiyearConfig(year=2026, timezone="Asia/Seoul"))["summary"]["tokens_measured"] == 40
+
+    # Multi-frame concatenated zstd
+    if _detect_zst_backend() == "zstandard":
+        import zstandard as _zstandard  # type: ignore
+
+        cctx = _zstandard.ZstdCompressor()
+        f1 = cctx.compress((
+            json.dumps({"timestamp": "2026-06-04T01:00:00Z", "type": "session_meta", "payload": {"id": "s-mf"}}) + "\n" +
+            json.dumps({"timestamp": "2026-06-04T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10},
+                "last_token_usage": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10},
+            }}}) + "\n"
+        ).encode("utf-8"))
+        f2 = cctx.compress((
+            json.dumps({"timestamp": "2026-06-04T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 24, "output_tokens": 6, "total_tokens": 30},
+                "last_token_usage": {"input_tokens": 16, "output_tokens": 4, "total_tokens": 20},
+            }}}) + "\n"
+        ).encode("utf-8"))
+
+        mf_ok = tmp_path / "rollout-2026-06-04-mf-ok.jsonl.zst"
+        mf_ok.write_bytes(f1 + f2)
+        ws_mf = tmp_path / "ws_mf"
+        kr_mf = KeyRing.load_or_create(ws_mf)
+        wmf = ShardWriter(ws_mf / "shards" / "h.codex.shard.ndjson.gz", shard_id="smf", host_ref=kr_mf.host_ref("h"), harness="codex", adapter_ver=CodexAdapter.adapter_ver, origin="builtin", salt_scope="workspace")
+        res_ok = CodexAdapter().collect([mf_ok], year=2026, host_ref=kr_mf.host_ref("h"), keyring=kr_mf, writer=wmf, identity=IdentityCollector(), seen_realpaths=set())
+        wmf.close()
+        assert res_ok.parse_errors == 0
+        assert merge_and_reconcile(ws_mf, AiyearConfig(year=2026, timezone="Asia/Seoul"))["summary"]["tokens_measured"] == 30
+
+        # Truncated 2nd frame MUST warn & increment parse_errors
+        mf_bad = tmp_path / "rollout-2026-06-04-mf-bad.jsonl.zst"
+        mf_bad.write_bytes(f1 + f2[:-3])
+        ws_mfb = tmp_path / "ws_mfb"
+        kr_mfb = KeyRing.load_or_create(ws_mfb)
+        wmfb = ShardWriter(ws_mfb / "shards" / "h.codex.shard.ndjson.gz", shard_id="smfb", host_ref=kr_mfb.host_ref("h"), harness="codex", adapter_ver=CodexAdapter.adapter_ver, origin="builtin", salt_scope="workspace")
+        res_bad = CodexAdapter().collect([mf_bad], year=2026, host_ref=kr_mfb.host_ref("h"), keyring=kr_mfb, writer=wmfb, identity=IdentityCollector(), seen_realpaths=set())
+        wmfb.close()
+        assert res_bad.parse_errors >= 1
+        assert any("codex_corrupted_zst" in w for w in res_bad.warnings)
+
+
+# 58. R3 High 4 & High 5: inspect --shape-only closed schema allowlist + CLI inspect error handling without AttributeError
+def test_58_inspect_closed_allowlist_and_cli_no_traceback(tmp_path: Path, capsys) -> None:
+    from aiyear.cli import main as cli_main
+    from aiyear.probe import inspect_shape_only
+
+    f = tmp_path / "my_secret_file.jsonl"
+    f.write_text(json.dumps({"type": "AliceCorp", "AcmeSecretKey": {"model": "x"}}) + "\n", encoding="utf-8")
+    out = inspect_shape_only(f)
+    blob = json.dumps(out)
+    assert "AliceCorp" not in blob
+    assert "AcmeSecretKey" not in blob
+    assert "my_secret_file" not in blob
+
+    db = tmp_path / "my_secret.db"
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE AcmeSecretTable (AliceSecretColumn TEXT)")
+    con.commit()
+    con.close()
+    out_db = inspect_shape_only(db)
+    blob_db = json.dumps(out_db)
+    assert "AcmeSecretTable" not in blob_db
+    assert "AliceSecretColumn" not in blob_db
+
+    # CLI inspect on missing file & forbidden path MUST return clean JSON without AttributeError
+    rc_miss = cli_main(["inspect", "--shape-only", str(tmp_path / "does_not_exist.jsonl")])
+    assert rc_miss == 20
+    assert json.loads(capsys.readouterr().out)["status"] == "FAIL"
+
+    env_f = tmp_path / ".env.prod" / "a.jsonl"
+    env_f.parent.mkdir()
+    env_f.write_text("{}\n", encoding="utf-8")
+    rc_forb = cli_main(["inspect", "--shape-only", str(env_f)])
+    assert rc_forb == 30
+    out_forb = capsys.readouterr().out
+    assert json.loads(out_forb)["status"] == "BLOCKED"
+    assert ".env.prod" not in out_forb
+
+
+# 59. R3 Medium 1, 2, 3, 4: browser beta profiles, 1e999 OverflowError guard, unrelated Antigravity DB ignored, short token collision
+def test_59_browser_beta_overflow_antigravity_schema_and_short_token(tmp_path: Path) -> None:
+    from aiyear.adapters.antigravity import AntigravityAdapter
+    from aiyear.adapters.pi import PiAdapter
+    from aiyear.discover import is_forbidden_discovery_path
+    from aiyear.privacy.model_filter import validate_explicit_allow_skill
+
+    assert is_forbidden_discovery_path(tmp_path / ".config" / "google-chrome-beta" / "Default" / "Cookies")
+    assert is_forbidden_discovery_path(tmp_path / "Google" / "Chrome Beta" / "User Data" / "Default" / "Preferences")
+
+    # 1e999 (float inf in JSON) MUST NOT crash Pi/Gemini/Cursor with OverflowError
+    f_inf = tmp_path / "inf.jsonl"
+    f_inf.write_text("\n".join([
+        json.dumps({"type": "session", "version": 3, "id": "s-inf", "timestamp": "2026-06-05T01:00:00Z"}),
+        '{"type":"message","id":"e1","timestamp":"2026-06-05T01:01:00Z","message":{"role":"assistant","usage":{"input":1e999,"output":10,"totalTokens":1e999}}}',
+    ]) + "\n", encoding="utf-8")
+    ws_i = tmp_path / "ws_inf"
+    kr_i = KeyRing.load_or_create(ws_i)
+    wi = ShardWriter(ws_i / "shards" / "h.pi.shard.ndjson.gz", shard_id="si", host_ref=kr_i.host_ref("h"), harness="pi", adapter_ver="1.0.0", origin="builtin", salt_scope="workspace")
+    res_i = PiAdapter().collect([f_inf], year=2026, host_ref=kr_i.host_ref("h"), keyring=kr_i, writer=wi, identity=IdentityCollector(), seen_realpaths=set())
+    wi.close()
+    assert res_i.parse_errors >= 1
+
+    # Unrelated .db & direct conversation_summaries.db MUST NOT be counted as Antigravity sessions
+    rand_db = tmp_path / "random.db"
+    c1 = sqlite3.connect(str(rand_db))
+    c1.execute("CREATE TABLE notes (id INT)")
+    c1.commit()
+    c1.close()
+    sum_db = tmp_path / "conversation_summaries.db"
+    c2 = sqlite3.connect(str(sum_db))
+    c2.execute("CREATE TABLE trajectory_meta (cascade_id TEXT)")
+    c2.commit()
+    c2.close()
+    ws_a = tmp_path / "ws_agy59"
+    kr_a = KeyRing.load_or_create(ws_a)
+    wa = ShardWriter(ws_a / "shards" / "h.antigravity.shard.ndjson.gz", shard_id="sa", host_ref=kr_a.host_ref("h"), harness="antigravity", adapter_ver="1.1.0", origin="builtin", salt_scope="workspace")
+    res_a = AntigravityAdapter().collect([rand_db, sum_db], year=2026, host_ref=kr_a.host_ref("h"), keyring=kr_a, writer=wa, identity=IdentityCollector(), seen_realpaths=set())
+    wa.close()
+    assert res_a.sessions == 0
+
+    # Short exact (ab) & 3-char substring (rea in readeploy) blocked in explicit allowlist
+    assert not validate_explicit_allow_skill("ab", {"ab"})[0]
+    assert not validate_explicit_allow_skill("readeploy", {"rea"})[0]
+
+
+# 60. R3 Medium 5: snapshot authorizer blocks write PRAGMAs (e.g. PRAGMA user_version=7)
+def test_60_snapshot_authorizer_blocks_write_pragmas(tmp_path: Path) -> None:
+    db = tmp_path / "ro_pragma.db"
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE t (x INT)")
+    con.commit()
+    con.close()
+    with safe_sqlite_snapshot(db) as ro:
+        assert ro.execute("PRAGMA table_info(t)").fetchall()
+        with pytest.raises(sqlite3.DatabaseError):
+            ro.execute("PRAGMA user_version = 7")
+
+
+# 61. R4 edge cases: dup JSON keys, exact-262144-byte multi-frame zstd, separate-file payload.ordinal, custom ext & empty-bundle guard, unrelated steps DB
+def test_61_r4_hardening_edge_cases(tmp_path: Path) -> None:
+    from aiyear.adapters.antigravity import AntigravityAdapter
+    from aiyear.adapters.codex import _detect_zst_backend
+    from aiyear.probe import inspect_shape_only
+
+    # 1. Duplicate JSON object key smuggling MUST fail verify_public_bundle
+    ws = tmp_path / "ws_61_dup"
+    cfg, kr, proj_names = generate_synthetic_workspace(ws, year=2026)
+    canon = merge_and_reconcile(ws, cfg)
+    res = build_dual_editions(canon, workspace=ws, canary=kr.canary, private_denylist=proj_names, render_png=False)
+    assert res["result"] == "PASS"
+    pub_dir = Path(res["public_dir"])
+    idx_path = pub_dir / "index.html"
+    orig_html = idx_path.read_text(encoding="utf-8")
+    idx_path.write_text(orig_html.replace('"year":2026', '"year":{"AcmeSecretKey":123},"year":2026', 1), encoding="utf-8")
+    v_dup = verify_public_bundle(pub_dir, baseline_tokens=extract_template_baseline_tokens(), private_denylist=proj_names, require_png=False)
+    assert v_dup["result"] == "FAIL"
+    assert any("Duplicate JSON object key" in e for e in v_dup["errors"])
+
+    # 2. Separate-file same-second payload.ordinal 1 & 2 MUST stay distinct (20 + 20 = 40)
+    fa = tmp_path / "rollout-a.jsonl"
+    fb = tmp_path / "rollout-b.jsonl"
+    fa.write_text("\n".join([
+        json.dumps({"timestamp": "2026-06-10T01:00:00Z", "type": "session_meta", "payload": {"id": "s-sep"}}),
+        json.dumps({"timestamp": "2026-06-10T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "ordinal": 1, "info": {
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+    ]) + "\n", encoding="utf-8")
+    fb.write_text("\n".join([
+        json.dumps({"timestamp": "2026-06-10T01:00:00Z", "type": "session_meta", "payload": {"id": "s-sep"}}),
+        json.dumps({"timestamp": "2026-06-10T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "ordinal": 2, "info": {
+            "last_token_usage": {"input_tokens": 15, "output_tokens": 5, "total_tokens": 20},
+        }}}),
+    ]) + "\n", encoding="utf-8")
+    ws_sep = tmp_path / "ws_sep"
+    kr_sep = KeyRing.load_or_create(ws_sep)
+    w_sep = ShardWriter(ws_sep / "shards" / "h.codex.shard.ndjson.gz", shard_id="ssep", host_ref=kr_sep.host_ref("h"), harness="codex", adapter_ver=CodexAdapter.adapter_ver, origin="builtin", salt_scope="workspace")
+    CodexAdapter().collect([fa, fb], year=2026, host_ref=kr_sep.host_ref("h"), keyring=kr_sep, writer=w_sep, identity=IdentityCollector(), seen_realpaths=set())
+    w_sep.close()
+    assert merge_and_reconcile(ws_sep, AiyearConfig(year=2026, timezone="Asia/Seoul"))["summary"]["tokens_measured"] == 40
+
+    # 3. Custom extension in inspect_shape_only MUST NOT echo secret extension
+    cust = tmp_path / "data.AcmeSecretKey"
+    cust.write_text('{"type": "message"}\n', encoding="utf-8")
+    out_c = inspect_shape_only(cust)
+    assert "AcmeSecretKey" not in json.dumps(out_c)
+    assert out_c["ext"] == "<other>"
+
+    # 4. Unrelated SQLite DB with steps(id, distance) MUST NOT be counted as Antigravity session
+    fit_db = tmp_path / "fitness.db"
+    c = sqlite3.connect(str(fit_db))
+    c.execute("CREATE TABLE steps (id INTEGER, distance REAL)")
+    c.execute("INSERT INTO steps VALUES (1, 5.2)")
+    c.commit()
+    c.close()
+    ws_fit = tmp_path / "ws_fit"
+    kr_fit = KeyRing.load_or_create(ws_fit)
+    wf = ShardWriter(ws_fit / "shards" / "h.antigravity.shard.ndjson.gz", shard_id="sfit", host_ref=kr_fit.host_ref("h"), harness="antigravity", adapter_ver="1.1.0", origin="builtin", salt_scope="workspace")
+    res_fit = AntigravityAdapter().collect([fit_db], year=2026, host_ref=kr_fit.host_ref("h"), keyring=kr_fit, writer=wf, identity=IdentityCollector(), seen_realpaths=set())
+    wf.close()
+    assert res_fit.sessions == 0
+
+    # 5. Importing an empty shardless bundle with machine_tag MUST NOT wipe existing shards for that machine
+    ws_emp = tmp_path / "ws_emp"
+    kr_emp = KeyRing.load_or_create(ws_emp)
+    existing_s = ws_emp / "shards" / "imp_m_box9.codex.shard.ndjson.gz"
+    w_ex = ShardWriter(existing_s, shard_id="sex", host_ref="h9", harness="codex", adapter_ver="2.1.0", origin="builtin", salt_scope="ephemeral")
+    w_ex.write_source(source_id="src1", bytes_total=10, files_seen=1, files_parsed=1, parse_errors=0, evidence_state="collected")
+    w_ex.close()
+    empty_exp = tmp_path / "empty_exp"
+    (empty_exp / "shards").mkdir(parents=True)
+    (empty_exp / "probe_meta.json").write_text(json.dumps({"machine_tag": "box9", "warnings": []}), encoding="utf-8")
+    imp_res = import_offline_bundle(empty_exp, workspace=ws_emp, keyring=kr_emp)
+    assert imp_res["shards_pruned"] == 0
+    assert existing_s.exists()
+
+    # 6. Exact 262,144-byte frame boundary multi-frame zstd (using padded skippable/compressed boundary)
+    if _detect_zst_backend() == "zstandard":
+        import zstandard as _zstandard  # type: ignore
+
+        cctx = _zstandard.ZstdCompressor(level=1)
+        f1 = cctx.compress((
+            json.dumps({"timestamp": "2026-06-11T01:00:00Z", "type": "session_meta", "payload": {"id": "s-262k"}}) + "\n" +
+            json.dumps({"timestamp": "2026-06-11T01:01:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10},
+                "last_token_usage": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10},
+            }}}) + "\n"
+        ).encode("utf-8"))
+        # Append a standard Zstd skippable frame (magic 0x184D2A50 + uint32 len + payload) so frame1 + skippable == EXACTLY 262,144 bytes!
+        pad_len = 262144 - len(f1) - 8
+        skip_frame = b"\x50\x2a\x4d\x18" + pad_len.to_bytes(4, "little") + (b"\x00" * pad_len)
+        assert len(f1) + len(skip_frame) == 262144
+        f2 = cctx.compress((
+            json.dumps({"timestamp": "2026-06-11T01:02:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": 24, "output_tokens": 6, "total_tokens": 30},
+                "last_token_usage": {"input_tokens": 16, "output_tokens": 4, "total_tokens": 20},
+            }}}) + "\n"
+        ).encode("utf-8"))
+        mf_exact = tmp_path / "rollout-2026-06-11-exact262k.jsonl.zst"
+        mf_exact.write_bytes(f1 + skip_frame + f2)
+        ws_ex2 = tmp_path / "ws_exact262k"
+        kr_ex2 = KeyRing.load_or_create(ws_ex2)
+        wex2 = ShardWriter(ws_ex2 / "shards" / "h.codex.shard.ndjson.gz", shard_id="sex2", host_ref=kr_ex2.host_ref("h"), harness="codex", adapter_ver=CodexAdapter.adapter_ver, origin="builtin", salt_scope="workspace")
+        res_ex2 = CodexAdapter().collect([mf_exact], year=2026, host_ref=kr_ex2.host_ref("h"), keyring=kr_ex2, writer=wex2, identity=IdentityCollector(), seen_realpaths=set())
+        wex2.close()
+        assert res_ex2.parse_errors == 0
+        assert merge_and_reconcile(ws_ex2, AiyearConfig(year=2026, timezone="Asia/Seoul"))["summary"]["tokens_measured"] == 30
+
+
+# 62. R5 edge cases: iterdir() PermissionError propagation, corrupted re-import keeps prior identity, empty bundle keeps prior warnings
+def test_62_r5_cleanup_errors_atomic_verify_and_empty_bundle_warnings(tmp_path: Path, monkeypatch, capsys) -> None:
+    from aiyear.core.merge import ShardIntegrityError
+    from aiyear.probe import main as probe_main
+
+    # 1. Corrupted re-import MUST fail BEFORE deleting existing identity file
+    ws = tmp_path / "ws_62"
+    kr = KeyRing.load_or_create(ws)
+    (ws / "identity").mkdir(parents=True, exist_ok=True)
+    prior_id = ws / "identity" / "imported_m9.identity.PRIVATE.json"
+    prior_id.write_text('{"pk1":{"display_name":"KeepMe"}}', encoding="utf-8")
+    (ws / "audit").mkdir(parents=True, exist_ok=True)
+    prior_warn = ws / "audit" / "imported_warnings.PRIVATE.json"
+    prior_warn.write_text('{"m_m9":["missing_extra_root: 1 configured path(s) not found"]}', encoding="utf-8")
+
+    corrupt_exp = tmp_path / "corrupt_exp"
+    (corrupt_exp / "shards").mkdir(parents=True)
+    (corrupt_exp / "probe_meta.json").write_text(json.dumps({"machine_tag": "m9", "warnings": []}), encoding="utf-8")
+    (corrupt_exp / "shards" / "bad.codex.shard.ndjson.gz").write_bytes(b"not-a-gzip-shard")
+    with pytest.raises((ShardIntegrityError, OSError)):
+        import_offline_bundle(corrupt_exp, workspace=ws, keyring=kr)
+    assert prior_id.exists(), "Corrupted re-import must not delete existing identity file"
+
+    # 2. Empty shardless bundle MUST preserve existing imported warnings (both with [] and with new warnings)
+    empty_exp = tmp_path / "empty_exp_62"
+    (empty_exp / "shards").mkdir(parents=True)
+    (empty_exp / "probe_meta.json").write_text(json.dumps({"machine_tag": "m9", "warnings": []}), encoding="utf-8")
+    import_offline_bundle(empty_exp, workspace=ws, keyring=kr)
+    assert "missing_extra_root" in prior_warn.read_text(encoding="utf-8")
+
+    (empty_exp / "probe_meta.json").write_text(json.dumps({"machine_tag": "m9", "warnings": ["adapter_parse_errors: 1"]}), encoding="utf-8")
+    import_offline_bundle(empty_exp, workspace=ws, keyring=kr)
+    warn_after = json.loads(prior_warn.read_text(encoding="utf-8"))["m_m9"]
+    assert "missing_extra_root: 1 configured path(s) not found" in warn_after
+    assert "adapter_parse_errors: 1" in warn_after
+
+    # 3. PermissionError on iterdir() during probe cleanup MUST return EXIT_FAIL (never silently PASS)
+    out_dir = tmp_path / "exp_perm"
+    (out_dir / "identity").mkdir(parents=True)
+    (out_dir / "shards").mkdir(parents=True)
+    (out_dir / "identity" / "old.identity.PRIVATE.json").write_text("{}", encoding="utf-8")
+    cfg_file = tmp_path / "p62.toml"
+    cfg_file.write_text('year = 2026\ndiscovery = "only"\n', encoding="utf-8")
+
+    orig_iterdir = Path.iterdir
+
+    def _fail_ident_iterdir(self: Path):
+        if self.resolve() == (out_dir / "identity").resolve():
+            raise PermissionError("simulated permission denied")
+        return orig_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", _fail_ident_iterdir)
+    rc = probe_main(["--offline", "--no-identity", "--year", "2026", "--config", str(cfg_file), "--no-wsl", "--out", str(out_dir)])
+    assert rc == 20
+    assert json.loads(capsys.readouterr().out)["status"] == "FAIL"

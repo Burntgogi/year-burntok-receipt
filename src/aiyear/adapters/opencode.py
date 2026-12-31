@@ -15,6 +15,7 @@ from aiyear.adapters.base import (
 )
 from aiyear.core.projects import attribute_project, canonicalize_path_str
 from aiyear.crypto import KeyRing
+from aiyear.discover import is_forbidden_discovery_path, safe_walk_files
 from aiyear.snapshot import SnapshotError, safe_sqlite_snapshot
 
 
@@ -39,16 +40,20 @@ class OpenCodeAdapter:
         legacy_json_files: list[Path] = []
 
         for root in roots:
+            if is_forbidden_discovery_path(root):
+                continue
+            if root.is_symlink() or (hasattr(root, "is_junction") and root.is_junction()):
+                continue
             if root.is_file() and root.suffix in (".db", ".sqlite", ".sqlite3"):
                 db_files.append(root)
             elif root.is_dir():
                 for name in ("opencode.db", "opencode.sqlite"):
                     cand = root / name
-                    if cand.exists():
+                    if cand.exists() and not cand.is_symlink() and not is_forbidden_discovery_path(cand):
                         db_files.append(cand)
                 storage_msg = root / "storage" / "message"
-                if storage_msg.is_dir():
-                    legacy_json_files.extend(sorted(storage_msg.rglob("*.json")))
+                if storage_msg.is_dir() and not storage_msg.is_symlink() and not is_forbidden_discovery_path(storage_msg):
+                    legacy_json_files.extend(safe_walk_files(storage_msg, lambda fp: fp.suffix.lower() == ".json"))
 
         dedup_dbs: list[Path] = []
         dedup_jsons: list[Path] = []
@@ -259,9 +264,9 @@ class OpenCodeAdapter:
                                     )
                                     res.act_events += 1
                 res.files_parsed += 1
-            except SnapshotError as exc:
+            except SnapshotError:
                 res.parse_errors += 1
-                res.warnings.append(str(exc))
+                res.warnings.append("opencode_snapshot_error: failed to snapshot OpenCode SQLite database safely")
 
         # Legacy OpenCode JSON storage support
         legacy_sessions: set[str] = set()
@@ -332,5 +337,6 @@ class OpenCodeAdapter:
             files_parsed=res.files_parsed,
             parse_errors=res.parse_errors,
             evidence_state=res.evidence_state,
+            warnings=res.warnings,
         )
         return res

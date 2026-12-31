@@ -58,18 +58,56 @@ def read_verified_shard(shard_path: Path) -> tuple[dict[str, Any], list[dict[str
     return header, body
 
 
+def _effective_usage_total(
+    tok_in: int,
+    tok_out: int,
+    cache_r: int,
+    cache_w: int,
+    reason: int,
+    cache_in_input: bool,
+    reason_in_output: bool,
+) -> int:
+    """Inclusion-aware effective token total matching core/counters.py semantics."""
+    eff_in = tok_in if cache_in_input else (tok_in + cache_r + cache_w)
+    eff_out = tok_out if reason_in_output else (tok_out + reason)
+    return eff_in + eff_out
+
+
 def import_offline_bundle(
     export_dir: Path,
     *,
     workspace: Path,
     keyring: KeyRing,
 ) -> dict[str, Any]:
-    """Import offline shards and optional identity files, re-keying canonical project keys into workspace HMAC."""
+    """Import offline shards, probe warnings, and optional identity files into workspace."""
     shards_dst = ensure_private_dir(workspace / "shards")
     ident_dst = ensure_private_dir(workspace / "identity")
+    audit_dst = ensure_private_dir(workspace / "audit")
 
-    src_shards = list((export_dir / "shards").glob("*.shard.ndjson.gz")) if (export_dir / "shards").is_dir() else list(export_dir.glob("*.shard.ndjson.gz"))
-    src_idents = list((export_dir / "identity").glob("*.identity.PRIVATE.json")) if (export_dir / "identity").is_dir() else list(export_dir.glob("*.identity.PRIVATE.json"))
+    shards_src_dir = (export_dir / "shards") if (export_dir / "shards").is_dir() else export_dir
+    idents_src_dir = (export_dir / "identity") if (export_dir / "identity").is_dir() else export_dir
+    src_shards = sorted(p for p in shards_src_dir.iterdir() if p.is_file() and p.name.endswith(".shard.ndjson.gz"))
+    src_idents = sorted(p for p in idents_src_dir.iterdir() if p.is_file() and p.name.endswith(".identity.PRIVATE.json"))
+
+    # Read optional sanitized offline probe metadata (stable machine_tag + warnings)
+    machine_tag: str | None = None
+    probe_warnings: list[str] = []
+    meta_path = export_dir / "probe_meta.json"
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(meta, dict):
+                raw_tag = str(meta.get("machine_tag") or "").strip()
+                if raw_tag and all(ch.isalnum() or ch in ("_", "-") for ch in raw_tag) and len(raw_tag) <= 32:
+                    machine_tag = raw_tag
+                probe_warnings = [str(w) for w in (meta.get("warnings") or []) if str(w).strip()]
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    # Verify ALL incoming shards BEFORE mutating any existing workspace shards, identities, or warnings
+    verified_shards: list[tuple[Path, dict[str, Any], list[dict[str, Any]]]] = [
+        (sfp, *read_verified_shard(sfp)) for sfp in src_shards
+    ]
 
     # Build old_pkey -> (new_pkey, display_name, canonical_key) map from identity files if provided
     rekey_map: dict[str, str] = {}
@@ -86,14 +124,27 @@ def import_offline_bundle(
             if dname:
                 imported_identities[new_pk] = {"display_name": dname, **({"canonical_key": cname} if cname else {})}
 
-    if imported_identities:
-        out_id_path = ident_dst / f"imported_{hashlib.sha256(str(export_dir).encode()).hexdigest()[:8]}.identity.PRIVATE.json"
-        write_private_file(out_id_path, json.dumps(imported_identities, ensure_ascii=False, indent=2).encode("utf-8"))
+    # Persist sanitized offline probe warnings so merge/run preserves them into PARTIAL (12)
+    warn_store_path = audit_dst / "imported_warnings.PRIVATE.json"
+    existing_warn_map: dict[str, list[str]] = {}
+    if warn_store_path.is_file():
+        try:
+            loaded = json.loads(warn_store_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing_warn_map = {str(k): [str(x) for x in v] for k, v in loaded.items() if isinstance(v, list)}
+        except (OSError, json.JSONDecodeError):
+            pass
 
     imported_count = 0
-    for sfp in src_shards:
-        header, body = read_verified_shard(sfp)
-        dst_path = shards_dst / f"imp_{sfp.name}"
+    replaced_count = 0
+    written_dst_paths: set[Path] = set()
+    for _sfp, header, body in verified_shards:
+        h_ref = str(header.get("host_ref") or "host")
+        h_name = str(header.get("harness") or "unknown")
+        slot_key = f"m_{machine_tag}" if machine_tag else h_ref
+        dst_path = shards_dst / f"imp_{slot_key}.{h_name}.shard.ndjson.gz"
+        if dst_path.exists():
+            replaced_count += 1
         # Rewrite with re-keyed project_key if identity mapping existed
         hasher = hashlib.sha256()
         counts = {"source": 0, "session": 0, "usage": 0, "act": 0, "agg": 0}
@@ -113,9 +164,63 @@ def import_offline_bundle(
             trailer = {"type": "trailer", "counts": counts, "body_sha256": hasher.hexdigest()}
             out_fh.write(json.dumps(trailer, ensure_ascii=False, separators=(",", ":")) + "\n")
         tmp.replace(dst_path)
+        written_dst_paths.add(dst_path)
         imported_count += 1
 
-    return {"shards_imported": imported_count, "identities_rekeyed": len(imported_identities)}
+    # Update or clear identity AFTER all shards verified and written
+    id_tag = machine_tag or hashlib.sha256(str(export_dir).encode()).hexdigest()[:8]
+    out_id_path = ident_dst / f"imported_{id_tag}.identity.PRIVATE.json"
+    if imported_identities:
+        write_private_file(out_id_path, json.dumps(imported_identities, ensure_ascii=False, indent=2).encode("utf-8"))
+    elif machine_tag and written_dst_paths and out_id_path.exists():
+        # Re-export with --no-identity cleanly clears stale imported identity for the same machine_tag
+        try:
+            out_id_path.unlink()
+        except OSError as exc:
+            raise ShardIntegrityError("Failed to clear stale imported identity file during --no-identity re-import") from exc
+
+    # For machine-tagged re-exports containing shards, prune stale harness shards using iterdir() (propagates PermissionError)
+    pruned_count = 0
+    if machine_tag and written_dst_paths:
+        prefix = f"imp_m_{machine_tag}."
+        try:
+            existing_entries = list(shards_dst.iterdir())
+        except OSError as exc:
+            raise ShardIntegrityError("Failed to inspect workspace shards directory during re-import pruning") from exc
+        for existing_shard in existing_entries:
+            if (
+                existing_shard.name.startswith(prefix)
+                and existing_shard.name.endswith(".shard.ndjson.gz")
+                and existing_shard not in written_dst_paths
+            ):
+                try:
+                    existing_shard.unlink()
+                    pruned_count += 1
+                except OSError as exc:
+                    raise ShardIntegrityError("Failed to prune stale imported shard for re-exported machine") from exc
+
+    bundle_key = f"m_{machine_tag}" if machine_tag else hashlib.sha256(str(export_dir).encode()).hexdigest()[:10]
+    if written_dst_paths:
+        if probe_warnings:
+            existing_warn_map[bundle_key] = list(dict.fromkeys(probe_warnings))
+            write_private_file(warn_store_path, json.dumps(existing_warn_map, ensure_ascii=False, indent=2).encode("utf-8"))
+        elif bundle_key in existing_warn_map:
+            # Real non-empty replacement export succeeded without warnings -> clear prior warnings
+            del existing_warn_map[bundle_key]
+            write_private_file(warn_store_path, json.dumps(existing_warn_map, ensure_ascii=False, indent=2).encode("utf-8"))
+    elif probe_warnings:
+        # Shardless bundle must never erase warnings from previously retained shards; union cleanly
+        merged_w = list(dict.fromkeys([*existing_warn_map.get(bundle_key, []), *probe_warnings]))
+        existing_warn_map[bundle_key] = merged_w
+        write_private_file(warn_store_path, json.dumps(existing_warn_map, ensure_ascii=False, indent=2).encode("utf-8"))
+
+    return {
+        "shards_imported": imported_count,
+        "shards_replaced": replaced_count,
+        "shards_pruned": pruned_count,
+        "identities_rekeyed": len(imported_identities),
+        "imported_warnings_count": len(probe_warnings),
+    }
 
 
 def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
@@ -190,10 +295,27 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
     shard_files = sorted(shards_dir.glob("*.shard.ndjson.gz")) if shards_dir.is_dir() else []
     shards_loaded = 0
     dup_usage_dropped = 0
+    usage_payload_conflicts = 0
+    weak_usage_events = 0
     dup_act_dropped = 0
     salt_scopes: set[str] = set()
+    ephemeral_hosts: set[str] = set()
     source_warnings: list[str] = []
+    # Load any preserved sanitized warnings from offline probe imports
+    imp_warn_path = audit_dir / "imported_warnings.PRIVATE.json"
+    if imp_warn_path.is_file():
+        try:
+            imp_w = json.loads(imp_warn_path.read_text(encoding="utf-8"))
+            if isinstance(imp_w, dict):
+                for wlist in imp_w.values():
+                    if isinstance(wlist, list):
+                        for wmsg in wlist:
+                            if wmsg and str(wmsg) not in source_warnings:
+                                source_warnings.append(str(wmsg))
+        except (OSError, json.JSONDecodeError):
+            pass
     codex_major_versions: set[int] = set()
+    codex_minor_versions: set[tuple[int, int]] = set()
     usage_insert_order = 0
 
     for sfp in shard_files:
@@ -202,19 +324,26 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
         harness = str(header["harness"])
         shard_id = str(header["shard_id"])
         adapter_ver = str(header.get("adapter_ver", "1.0.0"))
-        salt_scopes.add(str(header.get("salt_scope", "workspace")))
+        s_scope = str(header.get("salt_scope", "workspace"))
+        salt_scopes.add(s_scope)
+        if s_scope == "ephemeral":
+            ephemeral_hosts.add(str(header.get("host_ref") or shard_id))
 
         if harness == "codex":
+            parts = adapter_ver.split(".")
             try:
-                major = int(adapter_ver.split(".", 1)[0])
+                major = int(parts[0])
+                minor = int(parts[1]) if len(parts) > 1 else 0
             except ValueError:
-                major = 1
+                major, minor = 1, 0
             codex_major_versions.add(major)
+            if major >= 2:
+                codex_minor_versions.add((major, minor))
             has_legacy_cum = any(rec.get("type") == "usage" and rec.get("tok_mode") == "cumulative" for rec in body)
             if major < 2 and has_legacy_cum:
                 raise ShardIntegrityError(
                     f"Legacy Codex cumulative shard ({sfp.name}, adapter_ver={adapter_ver}) cannot be merged safely; "
-                    "re-collect Codex logs with aiyear >= 0.1.1 to avoid subagent double-counting."
+                    "re-collect Codex logs with aiyear >= 0.1.3 to avoid subagent double-counting."
                 )
 
         sess_first_map: dict[str, str] = {}
@@ -277,24 +406,38 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
                 usage_insert_order += 1
                 d = rec["d"]
                 ti = rec.get("tok_incl") or {}
-                existing = con.execute("SELECT session_first_t, t_utc FROM usage_events WHERE k = ?", (k,)).fetchone()
+                existing = con.execute(
+                    "SELECT session_first_t, t_utc, tok_in, tok_out, cache_r, cache_w, reason, cache_in_input, reason_in_output, model_raw "
+                    "FROM usage_events WHERE k = ?",
+                    (k,),
+                ).fetchone()
+                new_in = int(d.get("in", 0))
+                new_out = int(d.get("out", 0))
+                new_cr = int(d.get("cache_r", 0))
+                new_cw = int(d.get("cache_w", 0))
+                new_reason = int(d.get("reason", 0))
+                new_c_in = 1 if ti.get("cache_in_input", False) else 0
+                new_r_in = 1 if ti.get("reason_in_output", True) else 0
+                dedup_kind = str(rec.get("dedup", "strong"))
                 if existing is None:
+                    if dedup_kind == "weak":
+                        weak_usage_events += 1
                     con.execute(
                         "INSERT INTO usage_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (
                             k,
-                            str(rec.get("dedup", "strong")),
+                            dedup_kind,
                             sid,
                             harness,
                             t_val,
                             rec.get("model_raw"),
-                            int(d.get("in", 0)),
-                            int(d.get("out", 0)),
-                            int(d.get("cache_r", 0)),
-                            int(d.get("cache_w", 0)),
-                            int(d.get("reason", 0)),
-                            1 if ti.get("cache_in_input", False) else 0,
-                            1 if ti.get("reason_in_output", True) else 0,
+                            new_in,
+                            new_out,
+                            new_cr,
+                            new_cw,
+                            new_reason,
+                            new_c_in,
+                            new_r_in,
                             str(rec.get("tok_mode", "delta")),
                             rec.get("cum"),
                             rec.get("counter_scope"),
@@ -305,6 +448,33 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
                     )
                 else:
                     dup_usage_dropped += 1
+                    old_tuple = (existing[2], existing[3], existing[4], existing[5], existing[6], existing[7], existing[8])
+                    new_tuple = (new_in, new_out, new_cr, new_cw, new_reason, new_c_in, new_r_in)
+                    if old_tuple != new_tuple:
+                        usage_payload_conflicts += 1
+                        # Order-independent deterministic conflict resolution using inclusion-aware effective total
+                        old_eff = _effective_usage_total(
+                            existing[2], existing[3], existing[4], existing[5], existing[6], bool(existing[7]), bool(existing[8])
+                        )
+                        new_eff = _effective_usage_total(
+                            new_in, new_out, new_cr, new_cw, new_reason, bool(new_c_in), bool(new_r_in)
+                        )
+                        if (new_eff, new_tuple) > (old_eff, old_tuple):
+                            con.execute(
+                                "UPDATE usage_events SET tok_in=?, tok_out=?, cache_r=?, cache_w=?, reason=?, "
+                                "cache_in_input=?, reason_in_output=?, model_raw=? WHERE k=?",
+                                (
+                                    new_in,
+                                    new_out,
+                                    new_cr,
+                                    new_cw,
+                                    new_reason,
+                                    new_c_in,
+                                    new_r_in,
+                                    rec.get("model_raw") or existing[9],
+                                    k,
+                                ),
+                            )
                     # Fork/sibling dedup rule: deterministically attribute to earliest session & earliest timestamp
                     min_t = min(existing[1], t_val)
                     if s_ft < existing[0]:
@@ -324,11 +494,11 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
                 except sqlite3.IntegrityError:
                     dup_act_dropped += 1
 
-    if len(codex_major_versions) > 1:
+    if len(codex_major_versions) > 1 or len(codex_minor_versions) > 1:
         con.close()
         raise ShardIntegrityError(
-            f"Mixed Codex shard adapter versions detected ({sorted(codex_major_versions)}); "
-            "clear old Codex shards and re-collect with aiyear >= 0.1.1."
+            f"Incompatible Codex shard adapter versions detected (major={sorted(codex_major_versions)}, "
+            f"v2_minor={sorted(codex_minor_versions)}); clear old Codex shards and re-collect with aiyear >= 0.1.3."
         )
 
     con.commit()
@@ -578,8 +748,12 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
             for m in cal["monthly"]:
                 if m["sessions"] >= med * 3:
                     warnings.append(f"monthly_spike: month {m['label']} ({m['sessions']} sessions >= 3x median {med})")
-    if "ephemeral" in salt_scopes and len(salt_scopes) > 1:
+    if ("ephemeral" in salt_scopes and len(salt_scopes) > 1) or len(ephemeral_hosts) > 1:
         warnings.append("mixed_salt_scopes: offline ephemeral shards merged; cross-host dedup may be partial")
+    if usage_payload_conflicts > 0:
+        warnings.append(f"usage_payload_conflicts: {usage_payload_conflicts} duplicate event(s) resolved by max-snapshot")
+    if weak_usage_events > 0:
+        warnings.append(f"weak_dedup_events: {weak_usage_events} usage event(s) lacked native IDs and used fallback keys")
 
     # Sort collections
     harnesses_ranked = sorted(
@@ -680,6 +854,8 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
             "files_parsed": sum(s["files_parsed"] for s in source_rows),
             "parse_errors": sum(s["parse_errors"] for s in source_rows),
             "dup_usage_dropped": dup_usage_dropped,
+            "usage_payload_conflicts": usage_payload_conflicts,
+            "weak_usage_events": weak_usage_events,
             "dup_act_dropped": dup_act_dropped,
             "bucket_15m_count": cal["bucket_15m_count"],
             "earliest_observed_by_harness": dict(sorted(earliest_by_harness.items())),
@@ -703,6 +879,8 @@ def merge_and_reconcile(workspace: Path, cfg: AiyearConfig) -> dict[str, Any]:
         "sources": source_rows,
         "sources_bytes_total": total_source_bytes,
         "dup_usage_dropped": dup_usage_dropped,
+        "usage_payload_conflicts": usage_payload_conflicts,
+        "weak_usage_events": weak_usage_events,
         "dup_act_dropped": dup_act_dropped,
         "counter_anomalies": counter_anomalies,
         "hero_reconciliation": hero_reconciled,

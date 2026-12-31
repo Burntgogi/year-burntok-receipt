@@ -25,6 +25,7 @@ _VERSION_TOKEN_RE = re.compile(
 _VALID_SNAPSHOT_DATE_RE = re.compile(r"^(?:20\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$")
 _TRAILING_DATE_RE = re.compile(r"-(?:20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))$")
 _SAFE_ALLOW_MODEL_RE = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,40}$")
+_SAFE_ALLOW_SKILL_RE = re.compile(r"^[a-z0-9][a-z0-9._:/\-]{0,60}$", re.IGNORECASE)
 _SIX_DIGITS_RE = re.compile(r"\d{6,}")
 
 
@@ -58,7 +59,9 @@ def _collides_with_private_tokens(candidate: str, private_tokens: set[str]) -> b
     c_parts = set(re.split(r"[^a-z0-9]+", c))
     for pt in private_tokens:
         p = pt.strip().lower()
-        if len(p) >= 4 and (p == c or p in c_parts):
+        if len(p) >= 2 and (p == c or p in c_parts):
+            return True
+        if len(p) >= 3 and p in c:
             return True
     return False
 
@@ -72,6 +75,18 @@ def validate_explicit_allow_model(candidate: str, private_tokens: set[str]) -> t
         return False, f"Rejected allow-model containing >=6 consecutive digits (account ID guard): {candidate!r}"
     if _collides_with_private_tokens(c, private_tokens):
         return False, f"Rejected allow-model overlapping private token: {candidate!r}"
+    return True, c
+
+
+def validate_explicit_allow_skill(candidate: str, private_tokens: set[str]) -> tuple[bool, str]:
+    """Validate user-supplied public allow-skill string against safety grammar & private token collision."""
+    c = candidate.strip()
+    if not _SAFE_ALLOW_SKILL_RE.match(c):
+        return False, f"Invalid format for public allow-skill: {candidate!r}"
+    if _SIX_DIGITS_RE.search(c):
+        return False, f"Rejected allow-skill containing >=6 consecutive digits: {candidate!r}"
+    if _collides_with_private_tokens(c, private_tokens):
+        return False, f"Rejected allow-skill overlapping private token: {candidate!r}"
     return True, c
 
 

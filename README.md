@@ -7,10 +7,10 @@
 
 <p align="center">
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-315BFF" alt="Python 3.11 이상"></a>
-  <a href="#지원-하네스와-작동-원칙"><img src="https://img.shields.io/badge/harnesses-6_built--in-2f80ed" alt="내장 하네스 6종"></a>
+  <a href="#지원-하네스와-작동-원칙"><img src="https://img.shields.io/badge/harnesses-7_built--in-2f80ed" alt="내장 하네스 7종"></a>
   <a href="#결과-예시"><img src="https://img.shields.io/badge/output-web_%2B_poster-0d9488" alt="산출물: 인터랙티브 웹앱 + 4:5 포스터"></a>
   <a href="#공개-안전성과-검증"><img src="https://img.shields.io/badge/privacy-triple_gate-8a78d6" alt="3중 공개 검증 게이트"></a>
-  <a href="#확인한-범위"><img src="https://img.shields.io/badge/tests-33_passed-3aa675" alt="회귀 테스트 33종 통과"></a>
+  <a href="#확인한-범위"><img src="https://img.shields.io/badge/tests-62_passed-3aa675" alt="회귀 테스트 62종 통과"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-SE--PL--P--1.2-blue" alt="라이선스: SE-PL-P-1.2"></a>
 </p>
 
@@ -20,7 +20,7 @@
   <a href="#직접-실행과-설정">직접 실행</a> · <a href="#확인한-범위">확인한 범위</a>
 </p>
 
-중앙 세션 인덱스가 없어도 동작합니다. Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Antigravity의 로그를 읽기 전용으로 수집해 단일 HTML 인터랙티브 웹앱과 1600×2000 포스터 PNG를 생성합니다. 집계·중복 제거·비식별 투영·누출 검사는 모두 결정적 Python 코어가 담당하고, 코딩 에이전트는 탐지 확인과 실행 순서만 조율합니다.
+중앙 세션 인덱스가 없어도 동작합니다. Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Antigravity, Pi의 로그를 읽기 전용으로 수집해 단일 HTML 인터랙티브 웹앱과 1600×2000 포스터 PNG를 생성합니다. 집계·중복 제거·비식별 투영·누출 검사는 모두 결정적 Python 코어가 담당하고, 코딩 에이전트는 탐지 확인과 실행 순서만 조율합니다.
 
 이 저장소를 클론한 뒤 사용 중인 코딩 에이전트에게 아래 문구를 그대로 전달하세요.
 
@@ -140,10 +140,15 @@ exclude = []
 [paths]
 # 콜드스토리지·이동 보관 로그 경로 (드라이브 루트·홈 루트 자체는 차단)
 # codex = ["H:/Harness-Sessions/Codex", "/mnt/archive/CodexColdStorage"]
+# claude_code = ["/custom/claude-config/projects"]
+# opencode = ["H:/Harness-Sessions/OpenCode/opencode.db"]
+# antigravity = ["/custom/antigravity/conversations"]
+# pi = ["/custom/pi/agent/sessions"]
 
 [public]
-# 표준 문법 밖의 신규 공개 모델명을 수동 허용할 때만 추가
+# 표준 문법 밖의 신규 공개 모델명·스킬명을 수동 허용할 때만 추가 (스킬은 기본 SKILL-01..10 비식별화)
 allow_models = []
+allow_skills = []
 
 # 공식 웹 대시보드 수치 (겹치지 않음이 확인될 때만 합산, 아니면 병치 대조)
 # [[official]]
@@ -167,16 +172,20 @@ allow_models = []
 추가 머신의 로그 원문을 복사하지 않고, 원문 0바이트 샤드만 추출해 메인 머신으로 가져옵니다.
 
 ```bash
-# 추가 머신에서 실행 (원문·경로 0바이트, --config / --extra-root 지원)
-python -m aiyear.probe --offline --year 2026 --out ./aiyear-export/
-python -m aiyear.probe --offline --year 2026 --extra-root codex=/path/to/CodexColdStorage --out ./aiyear-export/
-
-# 프로젝트 이름조차 내보내지 않으려면 --no-identity 추가
-python -m aiyear.probe --offline --year 2026 --out ./aiyear-export/ --no-identity
+# 추가 머신에서 실행 (원문 0바이트; --no-identity 추가 시 프로젝트 경로·이름 파일도 생략)
+# 같은 --out 폴더에 다시 실행하면 이전 샤드를 비우고 새로 씁니다.
+# --machine-id를 주면 같은 머신의 재수출을 임포트할 때 이전 샤드를 안전하게 교체합니다.
+python -m aiyear.probe --offline --no-identity --machine-id laptop --year 2026 \
+  --extra-root codex=/path/to/CodexColdStorage \
+  --extra-root opencode=/path/to/opencode.db \
+  --extra-root claude_code=/path/to/claude/projects \
+  --out ./aiyear-export/
 
 # 메인 머신에서 병합 후 빌드
 aiyear import ./aiyear-export/ --year 2026
 aiyear run --year 2026 --yes
+# (--skip-collect는 로컬 재수집만 건너뛰고 AIYEAR_HOME/shards 안의 모든 샤드를 병합합니다.
+#  가져온 샤드만으로 빌드하려면 새 --home 경로를 지정하세요.)
 ```
 
 > **집계 한계와 사용자 보정 안내**: 모든 수치는 **수집된 로컬 및 가져온 로그 기준**입니다. 삭제·회전된 초기 로그, 미연결 기기, 웹·클라우드 실행분은 자동으로 복원할 수 없으므로 결과물 각주에 제외 사실을 명시합니다. 빠진 기록이 있다면 `--extra-root` / `aiyear.toml [paths]`(콜드스토리지), 오프라인 `probe`+`import`(다른 기기), `[[official]]`(공식 웹 대시보드 대조)로 직접 보강하세요. 단, 여러 머신의 로그를 한곳에 모아 둔 콜드스토리지와 그 머신들의 개별 오프라인 임포트분을 동시에 합치면 호스트 간 중복 제거가 제한되므로 한쪽만 포함하세요.
@@ -190,9 +199,10 @@ aiyear run --year 2026 --yes
 | `opencode` | `~/.local/share/opencode` | SQLite(`opencode.db`, Online Backup API) + 레거시 JSON |
 | `gemini_cli` | `~/.gemini/tmp/**/chats` | 세션 JSON (`messages[]`, `tokens`, `toolCalls`) |
 | `cursor` | `~/.cursor`, `%APPDATA%/Cursor` | 에이전트 트랜스크립트 JSONL |
-| `antigravity` | `~/.gemini/antigravity/brain` | 대화 세션 메타데이터 |
+| `antigravity` | `~/.gemini/antigravity/{conversations,brain}`, `~/.gemini/antigravity-cli/conversations` | SQLite(`*.db`, Online Backup API) + `brain/*` `cascade_id` 중복 제거 세션 메타데이터 (`tokens=False`) |
+| `pi` | `~/.pi/agent/sessions`, `$PI_CODING_AGENT_DIR/sessions` | JSONL v3 (`session`, `message` usage, `compaction`, 도구 호출) |
 
-- **추가 AI 하네스 흔적 탐지**: 내장 6종 외에 `aider`, `continue`, `windsurf`, `cline`, `roo_code`, `goose`, `amp`, `omp`, `pi`, `dsh`, `vibe`의 설정 디렉터리와 바이너리 존재를 읽기 전용으로 함께 탐지해 `detected_uncollected`로 보고합니다(대화 원문 읽기 없음).
+- **추가 AI 하네스 흔적 탐지**: 내장 7종 외에 `aider`, `continue`, `windsurf`, `cline`, `roo_code`, `goose`, `amp`, `omp`, `vibe`의 설정 디렉터리와 바이너리 존재를 읽기 전용으로 함께 탐지해 `detected_uncollected`로 보고합니다(대화 원문 읽기 없음).
 - **단일 시간대 파생**: 모든 이벤트는 UTC로 저장하고, 일·월·요일·시간 통계는 `timezone` 하나에서만 계산합니다.
 - **중복·누적 정규화**: `--resume`/fork 복제 메시지와 WSL `/mnt/c` 이중 경로는 이벤트 키 `k` 합집합으로 제거합니다. 누적 카운터 리셋과 비정상 이월은 코어 한 곳에서 정규화합니다.
 - **동적 모델 정규화**: 특정 연도 모델 목록을 고정하지 않습니다. 사용자 로그의 모델명에서 Bedrock ARN 계정 ID와 스냅샷 날짜 꼬리를 제거한 뒤 벤더 접두·표준 어휘 문법으로 통과시키고, 사내 배포명·미지 문자열은 `OTHER-MODEL-01..n`으로 격리합니다.
@@ -211,7 +221,7 @@ aiyear run --year 2026 --yes
 
 ## 확인한 범위
 
-- **자동 회귀 테스트 33종** ([tests/test_pitfalls.py](tests/test_pitfalls.py)): 공유 SQLite 용량 팬아웃, live WAL 스냅샷, 홈 폴더 프로젝트 배제, 단일 시간대 경계, `Available skills` 오탐 차단, 누적 카운터 리셋·이월 격리, fork·형제(서브에이전트) 중복 제거, 키 독립적 동점 정렬, 연도 경계 누적 이월 차단, 구 Codex 샤드 혼용 차단, `.zst`·`archived_sessions` 수집 및 디코더 부재 시 `PARTIAL`, WSL 경로 정규화, 한글 조사 결합 누출, 축약 IPv6, 일반어 프로젝트명, 공급자별 모델 문법·계정 ID 우회 차단·`verify.py` 모델 슬롯 독립 검증, 비간섭·고정 폭 블러, 공식 수치 비중첩 가드, 오프라인 재키잉, 저장소 외부 격리, `innerHTML` 0건 린트, 달력 `startDow`·분위수 구간, `VERIFIED.json` 비노출, 확장 AI 하네스 흔적 탐지 및 금지 경로(`.ssh`/`.aws`/`.env`) 하드 차단, `~/.codex-*` 다계정 형제 프로필 탐지·옵트아웃, `$CLAUDE_CONFIG_DIR` 탐지, `--extra-root` 누락 `PARTIAL`·드라이브/홈 루트/심링크·재귀 금지 경로 차단, 오프라인 `probe --config`/`--extra-root`, `discover` `next_command` 플래그 보존, 하네스별 최초 관측일·미관측 월·공식 회수율·한계 각주 검증을 통과했습니다.
+- **자동 회귀 테스트 62종** ([tests/test_pitfalls.py](tests/test_pitfalls.py)): 기존 33종에 더해 Codex 혼합 `last-only`+누적·동일 초 다중 `ordinal`·초기/리셋 pending 정산·상속 첫 누적값 격리·복제 혼합 prefix 중복 제거·루트 리셋 키·`2.0.x`/`2.1.x` 샤드 혼용 차단·다중 프레임 및 1/5바이트 잘림 `.zst` 검출, `contracts/public_registry.toml` 일치, 공개 스킬 기본 `SKILL-NN`·12자리 숫자 별칭 우회·폐쇄형 스칼라 타입/`additionalProperties`·변조 하네스 라벨 차단, Linux/macOS/Windows 브라우저(Beta 포함)·중간 `.env.*`·중간 심링크 조상·`inspect --shape-only` 폐쇄 허용목록, Antigravity `conversations/*.db`+`brain/*` `cascade_id` 중복 제거·내부 시각 우선·무관 DB 배제·`mtime` 폴백 경고, Pi JSONL v3(`cacheWrite`·compaction·fork·무관 세션 ID 격리·`1e999`/문자열/불일치 `totalTokens`), 포함 관계 반영 순서 독립 충돌 해소, 다중 ephemeral 경고·`--no-identity` 신원 정리·재수출 미포함 하네스 정리·오프라인 경고 보존·0건 `BLOCKED` 경고 보존, Gemini 4조합/Cursor `total` 대조·`weak` dedup, OpenCode 스냅샷 경고 경로 제거·전파, SQLite 쓰기 PRAGMA 차단을 통과했습니다.
 - **렌더링·실데이터·CI 확인**: GitHub Actions 매트릭스(`ubuntu`/`macos`/`windows` × Python 3.11/3.13) 6/6 통과, 로컬 다중 PC 실측 검증(Codex v0.1.1 정확도 99.96%), 합성 데모 1600×2000 PNG(메타 청크 0건)와 Playwright 16개 조합(1440/390 × Paper/Ink × ko/en, 콘솔 오류·외부 요청·가로 넘침 0건)을 확인했습니다.
 - **아직 확인하지 않은 범위**: SSH 원격 자동 수집, 선언형 `.toml` 어댑터, 웹 Export ZIP 임포트, 호스트 간 교차 중복 제거(오프라인 임포트)는 차기 범위입니다.
 

@@ -62,6 +62,7 @@ class AiyearConfig:
     remotes: list[RemoteConfig] = field(default_factory=list)
     official: list[OfficialSnapshot] = field(default_factory=list)
     public_allow_models: list[str] = field(default_factory=list)
+    public_allow_skills: list[str] = field(default_factory=list)
     config_path: str | None = None
 
     @classmethod
@@ -130,7 +131,19 @@ class AiyearConfig:
 
             pub = data.get("public", {})
             if isinstance(pub, dict):
-                cfg.public_allow_models = [str(x).strip() for x in pub.get("allow_models", []) if str(x).strip()]
+                raw_am = pub.get("allow_models", [])
+                if isinstance(raw_am, str):
+                    raw_am = [raw_am]
+                elif not isinstance(raw_am, list):
+                    raise ValueError("[public] allow_models must be a list of strings")
+                cfg.public_allow_models = [str(x).strip() for x in raw_am if str(x).strip()]
+
+                raw_as = pub.get("allow_skills", [])
+                if isinstance(raw_as, str):
+                    raw_as = [raw_as]
+                elif not isinstance(raw_as, list):
+                    raise ValueError("[public] allow_skills must be a list of strings")
+                cfg.public_allow_skills = [str(x).strip() for x in raw_as if str(x).strip()]
 
         if year_override is not None:
             cfg.year = year_override

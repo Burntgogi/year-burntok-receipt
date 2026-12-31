@@ -14,7 +14,7 @@ handle = "@developer"
 tagline = "Annual AI workflow ledger"
 
 [harnesses]
-include = ["codex", "claude_code", "opencode", "cursor", "gemini_cli"]
+include = ["codex", "claude_code", "opencode", "cursor", "gemini_cli", "antigravity", "pi"]
 exclude = []
 
 # Optional explicit extra paths (for cold storage, moved archives, or non-standard log locations).
@@ -23,6 +23,14 @@ exclude = []
 [paths]
 # codex = ["H:/Harness-Sessions/Codex", "/mnt/archive/CodexColdStorage"]
 # claude_code = ["/custom/claude-config/projects"]
+# opencode = ["H:/Harness-Sessions/OpenCode/opencode.db"]
+# antigravity = ["/custom/antigravity/conversations"]
+# pi = ["/custom/pi/agent/sessions"]
+
+[public]
+# Optional explicit public allowlists (skills default to SKILL-01..10 redaction unless opted in here)
+allow_models = []
+allow_skills = []
 
 # Optional approved remote hosts (Phase 2 SSH acceleration; never scanned without explicit approval)
 # [[remotes]]

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 from pathlib import Path
 
 from aiyear.adapters.base import (
@@ -15,6 +17,21 @@ from aiyear.adapters.base import (
 )
 from aiyear.core.projects import attribute_project, canonicalize_path_str
 from aiyear.crypto import KeyRing
+from aiyear.discover import is_forbidden_discovery_path, safe_walk_files
+
+
+def _safe_int(val) -> tuple[int, bool]:
+    if val is None or val == "":
+        return 0, True
+    if isinstance(val, bool):
+        return 0, False
+    if isinstance(val, float) and not math.isfinite(val):
+        return 0, False
+    try:
+        n = int(str(val).strip()) if isinstance(val, str) else int(val)
+        return max(0, n), n >= 0
+    except (TypeError, ValueError, OverflowError):
+        return 0, False
 
 
 class CursorAdapter:
@@ -36,13 +53,15 @@ class CursorAdapter:
     ) -> AdapterResult:
         files: list[Path] = []
         for root in roots:
+            if is_forbidden_discovery_path(root):
+                continue
             if root.is_file() and root.suffix in (".jsonl", ".json"):
-                files.append(root)
+                files.extend(safe_walk_files(root, lambda fp: fp.suffix in (".jsonl", ".json")))
             elif root.is_dir():
                 for sub in ("agent-transcripts", "projects", "chats"):
                     d = root / sub
-                    if d.is_dir():
-                        files.extend(sorted(d.rglob("*.jsonl")))
+                    if d.is_dir() and not d.is_symlink() and not is_forbidden_discovery_path(d):
+                        files.extend(safe_walk_files(d, lambda fp: fp.suffix == ".jsonl"))
 
         deduped: list[Path] = []
         total_bytes = 0
@@ -67,12 +86,15 @@ class CursorAdapter:
         )
         source_id = f"src_{self.harness}_01"
         observed = False
+        total_mismatch_count = 0
 
         for fp in deduped:
             first_t: str | None = None
             last_t: str | None = None
             cwd: str | None = None
             usage_rows: list[dict] = []
+            file_had_error = False
+            path_tag = hashlib.sha256(str(fp.parent).encode("utf-8", errors="ignore")).hexdigest()[:8]
             try:
                 with fp.open("r", encoding="utf-8", errors="replace") as fh:
                     for idx, line in enumerate(fh):
@@ -82,7 +104,7 @@ class CursorAdapter:
                         try:
                             rec = json.loads(line)
                         except json.JSONDecodeError:
-                            res.parse_errors += 1
+                            file_had_error = True
                             continue
                         if not isinstance(rec, dict):
                             continue
@@ -97,24 +119,41 @@ class CursorAdapter:
                             cwd = str(rec["cwd"])
                         usage = rec.get("usage")
                         if isinstance(usage, dict):
-                            t_in = int(usage.get("input_tokens") or usage.get("inputTokens") or 0)
-                            t_out = int(usage.get("output_tokens") or usage.get("outputTokens") or 0)
-                            t_cr = int(usage.get("cache_read_input_tokens") or usage.get("cachedTokens") or 0)
+                            t_in, ok1 = _safe_int(usage.get("input_tokens") if usage.get("input_tokens") is not None else usage.get("inputTokens"))
+                            t_out, ok2 = _safe_int(usage.get("output_tokens") if usage.get("output_tokens") is not None else usage.get("outputTokens"))
+                            t_cr, ok3 = _safe_int(usage.get("cache_read_input_tokens") if usage.get("cache_read_input_tokens") is not None else usage.get("cachedTokens"))
+                            raw_tot = usage.get("total_tokens") if usage.get("total_tokens") is not None else usage.get("totalTokens")
+                            rep, ok_tot = _safe_int(raw_tot)
+                            if not (ok1 and ok2 and ok3 and ok_tot):
+                                file_had_error = True
+                            cache_in_input = False
+                            if raw_tot is not None and ok_tot and rep > 0:
+                                if rep == t_in + t_out:
+                                    cache_in_input = True
+                                elif rep == t_in + t_cr + t_out:
+                                    cache_in_input = False
+                                else:
+                                    total_mismatch_count += 1
+                            raw_id = rec.get("id")
                             if t_in + t_out + t_cr > 0:
                                 usage_rows.append(
                                     {
-                                        "native_id": str(rec.get("id") or f"{fp.stem}:{idx}"),
+                                        "native_id": str(raw_id) if raw_id else f"{path_tag}:{fp.stem}:{idx}",
+                                        "dedup": "strong" if raw_id else "weak",
                                         "t": ts,
                                         "model_raw": str(rec.get("model")) if rec.get("model") else None,
                                         "in": t_in,
                                         "out": t_out,
                                         "cache_r": t_cr,
+                                        "cache_in_input": cache_in_input,
                                     }
                                 )
             except OSError:
                 res.parse_errors += 1
                 continue
 
+            if file_had_error:
+                res.parse_errors += 1
             res.files_parsed += 1
             if not first_t or not last_t:
                 continue
@@ -133,7 +172,7 @@ class CursorAdapter:
             for u in usage_rows:
                 writer.write_usage(
                     k=keyring.event_key(self.harness, u["native_id"]),
-                    dedup="strong",
+                    dedup=u["dedup"],
                     session_uid=sid,
                     t=u["t"],
                     model_raw=u["model_raw"],
@@ -142,12 +181,16 @@ class CursorAdapter:
                     cache_r=u["cache_r"],
                     cache_w=0,
                     reason=0,
-                    cache_in_input=False,
+                    cache_in_input=u["cache_in_input"],
                     reason_in_output=True,
                     tok_mode="delta",
                 )
                 res.usage_events += 1
 
+        if total_mismatch_count > 0:
+            res.warnings.append(f"cursor_total_mismatch: {total_mismatch_count} usage row(s) had unrecognized totalTokens relation")
+        if res.parse_errors > 0:
+            res.warnings.append(f"cursor_parse_errors: {res.parse_errors} session file(s) had malformed JSON or token values")
         if observed:
             res.evidence_state = "collected"
         writer.write_source(
@@ -157,5 +200,6 @@ class CursorAdapter:
             files_parsed=res.files_parsed,
             parse_errors=res.parse_errors,
             evidence_state=res.evidence_state,
+            warnings=res.warnings,
         )
         return res

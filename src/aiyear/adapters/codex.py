@@ -72,10 +72,66 @@ def _iter_codex_lines(fp: Path, zst_backend: str | None) -> Iterator[Iterator[st
         import zstandard  # type: ignore
 
         dctx = zstandard.ZstdDecompressor()
-        with fp.open("rb") as raw_fh:
-            with dctx.stream_reader(raw_fh, closefd=False) as reader:
-                text_stream = io.TextIOWrapper(reader, encoding="utf-8", errors="replace")
-                yield text_stream
+
+        def _gen_zstd_lines() -> Iterator[str]:
+            obj = dctx.decompressobj()
+            pending: list[bytes] = []
+            saw_bytes = False
+
+            def _emit_bytes(data: bytes) -> Iterator[str]:
+                if not data:
+                    return
+                if b"\n" not in data:
+                    pending.append(data)
+                    return
+                parts = data.split(b"\n")
+                if pending:
+                    pending.append(parts[0])
+                    first = b"".join(pending)
+                    pending.clear()
+                else:
+                    first = parts[0]
+                yield first.decode("utf-8", errors="replace") + "\n"
+                for mid in parts[1:-1]:
+                    yield mid.decode("utf-8", errors="replace") + "\n"
+                if parts[-1]:
+                    pending.append(parts[-1])
+
+            with fp.open("rb") as raw_fh:
+                while True:
+                    chunk = raw_fh.read(262144)
+                    if not chunk:
+                        break
+                    saw_bytes = True
+                    buf_in = chunk
+                    while buf_in:
+                        if obj.eof:
+                            # Exact chunk-boundary concatenated frame: start a fresh frame decompressor
+                            obj = dctx.decompressobj()
+                        out = obj.decompress(buf_in)
+                        yield from _emit_bytes(out)
+                        if obj.eof:
+                            flushed = obj.flush()
+                            yield from _emit_bytes(flushed)
+                            rem = obj.unused_data
+                            if rem:
+                                obj = dctx.decompressobj()
+                                buf_in = rem
+                            else:
+                                buf_in = b""
+                        else:
+                            buf_in = b""
+            flushed = obj.flush()
+            yield from _emit_bytes(flushed)
+            if saw_bytes and not obj.eof:
+                raise OSError("Truncated zstd frame (missing end-of-frame marker)")
+            if pending:
+                rem = b"".join(pending)
+                for part in rem.split(b"\n"):
+                    if part:
+                        yield part.decode("utf-8", errors="replace") + "\n"
+
+        yield _gen_zstd_lines()
         return
 
     # CLI fallback: `zstd -dc`
@@ -172,7 +228,7 @@ def _usage_tuple(obj: dict) -> tuple[int, int, int, int, int]:
 
 class CodexAdapter:
     harness = "codex"
-    adapter_ver = "2.0.1"
+    adapter_ver = "2.1.0"
     origin = "builtin"
     capabilities = AdapterCapabilities(tokens=True, models=True, skills=True, tools=True, projects=True)
 
@@ -206,6 +262,9 @@ class CodexAdapter:
 
         zst_backend = _detect_zst_backend()
         unreadable_zst_count = 0
+        corrupted_zst_count = 0
+        truncated_limit_count = 0
+        ambiguous_initial_total_count = 0
 
         res = AdapterResult(
             harness=self.harness,
@@ -237,15 +296,18 @@ class CodexAdapter:
             # so year-boundary sessions emit only in-year deltas and never overcount carried totals.
             prev_tot: tuple[int, int, int, int, int] | None = None
             prev_sum: int | None = None
+            pending_last: tuple[int, int, int, int, int] = (0, 0, 0, 0, 0)
             tc_seen_count = 0
             first_tc_dt: datetime | None = None
             first_tc_inherited = False
+            first_tc_missing_last = False
             prefix_le_meta_count = 0
             still_in_meta_prefix = True
             reset_gen = 0
             usage_rows: list[dict] = []
             act_rows: list[dict] = []
             bytes_read = 0
+            hit_size_limit = False
 
             try:
                 with _iter_codex_lines(fp, zst_backend) as fh:
@@ -253,6 +315,7 @@ class CodexAdapter:
                         bytes_read += len(line)
                         if bytes_read > _MAX_DECOMPRESSED_BYTES:
                             file_had_error = True
+                            hit_size_limit = True
                             break
                         line = line.strip()
                         if not line:
@@ -341,21 +404,55 @@ class CodexAdapter:
                                             continue
 
                                         # Compute delta strictly in file order:
-                                        # - First reading or counter reset -> emit only last_token_usage (never full inherited total)
-                                        # - Normal advance -> emit cur_tot - prev_tot
+                                        # - Ambiguous distinct-subagent initial cumulative without last_token_usage -> quarantine baseline
+                                        # - First reading or counter reset -> emit at most last_token_usage minus pending_last
+                                        # - Normal advance -> emit cur_tot - prev_tot minus any already-emitted last-only usage
+                                        row_dt = _parse_iso_dt(rec.get("timestamp"))
+                                        is_sub_now = bool(is_subagent and native_sid != root_sid)
                                         if prev_tot is None or prev_sum is None:
-                                            delta_tot = last_tot if last_tot is not None else cur_tot
+                                            if last_tot is None and is_sub_now and cur_sum > 0:
+                                                # Quarantine ambiguous inherited baseline so parent tokens are never re-added
+                                                ambiguous_initial_total_count += 1
+                                                prev_tot = cur_tot
+                                                prev_sum = cur_sum
+                                                pending_last = (0, 0, 0, 0, 0)
+                                                tc_idx = tc_seen_count
+                                                tc_seen_count += 1
+                                                if tc_idx == 0:
+                                                    first_tc_dt = row_dt
+                                                    first_tc_missing_last = True
+                                                if still_in_meta_prefix:
+                                                    if meta_dt is not None and row_dt is not None and row_dt <= meta_dt:
+                                                        prefix_le_meta_count += 1
+                                                    else:
+                                                        still_in_meta_prefix = False
+                                                continue
+                                            if last_tot is not None:
+                                                delta_tot = tuple(
+                                                    min(last_tot[j], max(0, cur_tot[j] - pending_last[j])) for j in range(5)
+                                                )
+                                            else:
+                                                delta_tot = tuple(max(0, cur_tot[j] - pending_last[j]) for j in range(5))
+                                            pending_last = (0, 0, 0, 0, 0)
                                         elif cur_sum < prev_sum or cur_tot[0] < prev_tot[0] or cur_tot[1] < prev_tot[1]:
                                             reset_gen += 1
-                                            delta_tot = last_tot if last_tot is not None else cur_tot
+                                            if last_tot is not None:
+                                                delta_tot = tuple(
+                                                    min(last_tot[j], max(0, cur_tot[j] - pending_last[j])) for j in range(5)
+                                                )
+                                            else:
+                                                delta_tot = tuple(max(0, cur_tot[j] - pending_last[j]) for j in range(5))
+                                            pending_last = (0, 0, 0, 0, 0)
                                         else:
-                                            delta_tot = (
+                                            raw_diff = (
                                                 max(0, cur_tot[0] - prev_tot[0]),
                                                 max(0, cur_tot[1] - prev_tot[1]),
                                                 max(0, cur_tot[2] - prev_tot[2]),
                                                 max(0, cur_tot[3] - prev_tot[3]),
                                                 max(0, cur_tot[4] - prev_tot[4]),
                                             )
+                                            delta_tot = tuple(max(0, raw_diff[j] - pending_last[j]) for j in range(5))
+                                            pending_last = (0, 0, 0, 0, 0)
 
                                         prev_tot = cur_tot
                                         prev_sum = cur_sum
@@ -363,12 +460,12 @@ class CodexAdapter:
                                         if sum(delta_tot) == 0:
                                             continue
 
-                                        row_dt = _parse_iso_dt(rec.get("timestamp"))
                                         tc_idx = tc_seen_count
                                         tc_seen_count += 1
                                         if tc_idx == 0:
                                             first_tc_dt = row_dt
                                             first_tc_inherited = bool(last_tot is not None and cur_tot != last_tot)
+                                            first_tc_missing_last = bool(last_tot is None and cur_sum > 0)
                                         if still_in_meta_prefix:
                                             if meta_dt is not None and row_dt is not None and row_dt <= meta_dt:
                                                 prefix_le_meta_count += 1
@@ -380,7 +477,9 @@ class CodexAdapter:
                                             usage_rows.append(
                                                 {
                                                     "native_id": None,
+                                                    "is_last_only": False,
                                                     "tc_idx": tc_idx,
+                                                    "row_dt": row_dt,
                                                     "reset_gen": reset_gen,
                                                     "cur_tot": cur_tot,
                                                     "l_sig": l_sig,
@@ -403,27 +502,46 @@ class CodexAdapter:
                                             )
                                     elif isinstance(last, dict) and last.get("total_tokens") is not None:
                                         last_tot = _usage_tuple(last)
-                                        if sum(last_tot) > 0 and ts and in_buffered_year_window(ts, year):
-                                            usage_rows.append(
-                                                {
-                                                    "native_id": f"{native_sid}:ltok:{rec.get('ordinal', line_idx)}:{ts}",
-                                                    "dedup": "strong" if rec.get("ordinal") is not None else "weak",
-                                                    "t": ts,
-                                                    "seq": line_idx,
-                                                    "model_raw": cur_model,
-                                                    "in": last_tot[0],
-                                                    "out": last_tot[1],
-                                                    "cache_r": last_tot[2],
-                                                    "cache_w": last_tot[3],
-                                                    "reason": last_tot[4],
-                                                    "cache_in_input": True,
-                                                    "reason_in_output": inc_reason,
-                                                    "tok_mode": "delta",
-                                                    "cum": None,
-                                                    "counter_scope": None,
-                                                    "service_tier": cur_tier,
-                                                }
-                                            )
+                                        if sum(last_tot) > 0:
+                                            row_dt = _parse_iso_dt(rec.get("timestamp"))
+                                            tc_idx = tc_seen_count
+                                            tc_seen_count += 1
+                                            if tc_idx == 0:
+                                                first_tc_dt = row_dt
+                                            if still_in_meta_prefix:
+                                                if meta_dt is not None and row_dt is not None and row_dt <= meta_dt:
+                                                    prefix_le_meta_count += 1
+                                                else:
+                                                    still_in_meta_prefix = False
+                                            pending_last = tuple(pending_last[j] + last_tot[j] for j in range(5))
+                                            ord_val = payload.get("ordinal") if payload.get("ordinal") is not None else rec.get("ordinal")
+                                            if ts and in_buffered_year_window(ts, year):
+                                                usage_rows.append(
+                                                    {
+                                                        "native_id": None,
+                                                        "is_last_only": True,
+                                                        "tc_idx": tc_idx,
+                                                        "row_dt": row_dt,
+                                                        "reset_gen": reset_gen,
+                                                        "l_sig": last_tot,
+                                                        "ordinal": ord_val,
+                                                        "dedup": "strong" if ord_val is not None else "weak",
+                                                        "t": ts,
+                                                        "seq": line_idx,
+                                                        "model_raw": cur_model,
+                                                        "in": last_tot[0],
+                                                        "out": last_tot[1],
+                                                        "cache_r": last_tot[2],
+                                                        "cache_w": last_tot[3],
+                                                        "reason": last_tot[4],
+                                                        "cache_in_input": True,
+                                                        "reason_in_output": inc_reason,
+                                                        "tok_mode": "delta",
+                                                        "cum": None,
+                                                        "counter_scope": None,
+                                                        "service_tier": cur_tier,
+                                                    }
+                                                )
                             elif ptype == "user_message" and ts and in_buffered_year_window(ts, year):
                                 act_rows.append(
                                     {
@@ -460,7 +578,11 @@ class CodexAdapter:
             except Exception:
                 # Truncated/corrupted zst frame or IO error: keep rows already read before the break
                 file_had_error = True
+                if fp.suffix.lower() == ".zst":
+                    corrupted_zst_count += 1
 
+            if hit_size_limit:
+                truncated_limit_count += 1
             if file_had_error:
                 res.parse_errors += 1
             res.files_parsed += 1
@@ -499,28 +621,44 @@ class CodexAdapter:
             )
             copied_prefix_len = (
                 prefix_le_meta_count
-                if (prefix_le_meta_count >= 2 or has_older_prefix or first_tc_inherited)
+                if (prefix_le_meta_count >= 2 or has_older_prefix or first_tc_inherited or first_tc_missing_last)
                 else 0
             )
 
+            last_only_occ: dict[tuple[int, str, tuple[int, int, int, int, int]], int] = {}
             for u in usage_rows:
                 native_id = u["native_id"]
                 if native_id is None:
-                    cur_tot = u["cur_tot"]
                     l_sig = u["l_sig"]
-                    sig = (
-                        f"c:{cur_tot[0]}:{cur_tot[1]}:{cur_tot[2]}:{cur_tot[3]}:{cur_tot[4]}|"
-                        f"l:{l_sig[0]}:{l_sig[1]}:{l_sig[2]}:{l_sig[3]}:{l_sig[4]}"
-                    )
                     is_copied_prefix_row = (
                         (not is_distinct_subagent)
-                        or (u["tc_idx"] == 0 and first_tc_inherited)
+                        or (u["tc_idx"] == 0 and (first_tc_inherited or first_tc_missing_last))
                         or (u["tc_idx"] < copied_prefix_len)
                     )
-                    if is_copied_prefix_row:
-                        native_id = f"root|{root_sid}|{sig}"
+                    if u.get("is_last_only"):
+                        ord_val = u.get("ordinal")
+                        if ord_val is not None:
+                            lt_sig = f"lt:{u['t']}|o:{ord_val}|l:{l_sig[0]}:{l_sig[1]}:{l_sig[2]}:{l_sig[3]}:{l_sig[4]}"
+                        else:
+                            occ_key = (int(u["reset_gen"]), str(u["t"]), l_sig)
+                            occ_idx = last_only_occ.get(occ_key, 0)
+                            last_only_occ[occ_key] = occ_idx + 1
+                            lt_sig = f"lt:{u['t']}|n:{occ_idx}|l:{l_sig[0]}:{l_sig[1]}:{l_sig[2]}:{l_sig[3]}:{l_sig[4]}"
+                        if is_copied_prefix_row:
+                            native_id = f"root|{root_sid}|g:{u['reset_gen']}|{lt_sig}"
+                        else:
+                            ord_tok = ord_val if ord_val is not None else u["seq"]
+                            native_id = f"sess|{native_sid}|g:{u['reset_gen']}|ltok:{ord_tok}:{u['t']}"
                     else:
-                        native_id = f"sess|{native_sid}|g:{u['reset_gen']}|{sig}"
+                        cur_tot = u["cur_tot"]
+                        sig = (
+                            f"c:{cur_tot[0]}:{cur_tot[1]}:{cur_tot[2]}:{cur_tot[3]}:{cur_tot[4]}|"
+                            f"l:{l_sig[0]}:{l_sig[1]}:{l_sig[2]}:{l_sig[3]}:{l_sig[4]}"
+                        )
+                        if is_copied_prefix_row:
+                            native_id = f"root|{root_sid}|g:{u['reset_gen']}|{sig}"
+                        else:
+                            native_id = f"sess|{native_sid}|g:{u['reset_gen']}|{sig}"
                 writer.write_usage(
                     k=keyring.event_key(self.harness, native_id),
                     dedup=u["dedup"],
@@ -557,6 +695,17 @@ class CodexAdapter:
                 f"zst_decoder_missing: {unreadable_zst_count} compressed .zst Codex logs skipped "
                 "(install `pip install zstandard`, Python 3.14+, or `zstd` CLI)"
             )
+        if corrupted_zst_count > 0:
+            res.warnings.append(f"codex_corrupted_zst: {corrupted_zst_count} compressed .zst Codex log(s) failed or truncated")
+        if truncated_limit_count > 0:
+            res.warnings.append(f"codex_decompression_limit_exceeded: {truncated_limit_count} Codex log(s) exceeded safety ceiling")
+        if ambiguous_initial_total_count > 0:
+            res.warnings.append(
+                f"codex_ambiguous_initial_total: {ambiguous_initial_total_count} subagent rollout(s) lacked initial last_token_usage"
+            )
+        plain_parse_errs = max(0, res.parse_errors - corrupted_zst_count - truncated_limit_count)
+        if plain_parse_errs > 0:
+            res.warnings.append(f"codex_parse_errors: {plain_parse_errs} Codex log(s) contained malformed lines")
         if observed:
             res.evidence_state = "collected"
         writer.write_source(

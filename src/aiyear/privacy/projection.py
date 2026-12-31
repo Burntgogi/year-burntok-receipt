@@ -6,21 +6,22 @@ import re
 from typing import Any
 
 from aiyear import SCHEMA_PRIVATE, SCHEMA_PUBLIC
-from aiyear.privacy.model_filter import PublicLabelMapper
+from aiyear.privacy.model_filter import PublicLabelMapper, validate_explicit_allow_skill
 
 PUBLIC_SKILL_SAFE_RE = re.compile(r"^[a-z0-9][a-z0-9._:/-]{0,60}$", re.IGNORECASE)
 UNIFORM_BLUR_WIDTH_PX = 132
 
 
-def _sanitize_skill_name(name: str, private_tokens: set[str], idx: int) -> str:
+def _sanitize_skill_name(name: str, allowed_skills: set[str], private_tokens: set[str], idx: int) -> str:
+    """Default-redact public skill names to SKILL-NN unless explicitly allowlisted and safe."""
     n = name.strip()
     low = n.lower()
-    if not PUBLIC_SKILL_SAFE_RE.match(n):
+    if low not in allowed_skills:
         return f"SKILL-{idx:02d}"
-    for pt in private_tokens:
-        if len(pt) >= 4 and pt.lower() in low:
-            return f"SKILL-{idx:02d}"
-    return n
+    ok, clean = validate_explicit_allow_skill(n, private_tokens)
+    if not ok:
+        return f"SKILL-{idx:02d}"
+    return clean
 
 
 _HARNESS_TOKEN_FIELDS = ("tokens_input", "tokens_cached", "tokens_output", "tokens_reasoning")
@@ -151,6 +152,7 @@ def build_public_projection(
     canonical: dict[str, Any],
     *,
     explicit_allow_models: list[str] | None = None,
+    explicit_allow_skills: list[str] | None = None,
     private_tokens: set[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Construct an allowlist-only Public Projection (zero raw project names, paths, hostnames, or session IDs).
@@ -162,6 +164,12 @@ def build_public_projection(
         dn = str(p.get("display_name") or "").strip()
         if dn:
             ptoks.add(dn)
+
+    allowed_skills: set[str] = set()
+    for sk in explicit_allow_skills or []:
+        ok, clean = validate_explicit_allow_skill(sk, ptoks)
+        if ok:
+            allowed_skills.add(clean.lower())
 
     mapper = PublicLabelMapper(explicit_allow_models=explicit_allow_models, private_tokens=ptoks)
     pub_harnesses, redacted_harnesses = mapper.map_harnesses(canonical["harnesses"])
@@ -189,7 +197,7 @@ def build_public_projection(
     for idx, s in enumerate(canonical["skills"][:10]):
         pub_skills.append(
             {
-                "name": _sanitize_skill_name(str(s["name"]), ptoks, idx + 1),
+                "name": _sanitize_skill_name(str(s["name"]), allowed_skills, ptoks, idx + 1),
                 "count": int(s["count"]),
                 "sessions": int(s.get("sessions", 0) or 0),
             }

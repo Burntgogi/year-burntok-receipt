@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 EXIT_PASS = 0
 EXIT_CONFIRM = 10

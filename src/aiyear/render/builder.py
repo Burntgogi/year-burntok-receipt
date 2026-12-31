@@ -135,10 +135,16 @@ def check_non_interference(
     canonical: dict[str, Any],
     *,
     explicit_allow_models: list[str] | None,
+    explicit_allow_skills: list[str] | None = None,
     private_tokens: set[str],
 ) -> tuple[bool, str]:
     """Verify mutating all project names/internal model strings yields byte-identical public HTML/JSON."""
-    pub_a, _ = build_public_projection(canonical, explicit_allow_models=explicit_allow_models, private_tokens=private_tokens)
+    pub_a, _ = build_public_projection(
+        canonical,
+        explicit_allow_models=explicit_allow_models,
+        explicit_allow_skills=explicit_allow_skills,
+        private_tokens=private_tokens,
+    )
 
     mutated = json.loads(json.dumps(canonical))
     for i, p in enumerate(mutated.get("projects", [])):
@@ -150,7 +156,12 @@ def check_non_interference(
         if "internal" in raw.lower() or "mycorp" in raw.lower():
             m["model_raw"] = f"acme-secret-deploy-{i}"
 
-    pub_b, _ = build_public_projection(mutated, explicit_allow_models=explicit_allow_models, private_tokens=private_tokens)
+    pub_b, _ = build_public_projection(
+        mutated,
+        explicit_allow_models=explicit_allow_models,
+        explicit_allow_skills=explicit_allow_skills,
+        private_tokens=private_tokens,
+    )
     bytes_a = json.dumps(pub_a, sort_keys=True, ensure_ascii=False).encode("utf-8")
     bytes_b = json.dumps(pub_b, sort_keys=True, ensure_ascii=False).encode("utf-8")
     if bytes_a != bytes_b:
@@ -165,6 +176,7 @@ def build_dual_editions(
     canary: str,
     private_denylist: set[str],
     explicit_allow_models: list[str] | None = None,
+    explicit_allow_skills: list[str] | None = None,
     render_png: bool = True,
     require_png: bool = False,
 ) -> dict[str, Any]:
@@ -182,11 +194,13 @@ def build_dual_editions(
     pub_dto, pub_meta = build_public_projection(
         canonical,
         explicit_allow_models=explicit_allow_models,
+        explicit_allow_skills=explicit_allow_skills,
         private_tokens=private_denylist,
     )
     ni_ok, ni_msg = check_non_interference(
         canonical,
         explicit_allow_models=explicit_allow_models,
+        explicit_allow_skills=explicit_allow_skills,
         private_tokens=private_denylist,
     )
 
@@ -209,6 +223,7 @@ def build_dual_editions(
             baseline_tokens=baseline_tokens,
             private_denylist=full_denylist,
             explicit_allow_models=explicit_allow_models,
+            explicit_allow_skills=explicit_allow_skills,
             require_png=require_png,
         )
         if not ni_ok:

@@ -13,7 +13,7 @@ from typing import Any
 
 from aiyear.config import AiyearConfig
 
-BUILTIN_ADAPTER_NAMES = ("codex", "claude_code", "opencode", "gemini_cli", "cursor", "antigravity")
+BUILTIN_ADAPTER_NAMES = ("codex", "claude_code", "opencode", "gemini_cli", "cursor", "antigravity", "pi")
 EXTENDED_KNOWN_HARNESSES = (
     "aider",
     "continue",
@@ -23,8 +23,6 @@ EXTENDED_KNOWN_HARNESSES = (
     "goose",
     "amp",
     "omp",
-    "pi",
-    "dsh",
     "vibe",
 )
 WEB_EXPORT_HARNESSES = {"chatgpt_web", "claude_web", "chatgpt", "claude.ai"}
@@ -36,20 +34,87 @@ FORBIDDEN_DISCOVERY_SEGMENTS = frozenset(
         ".kube",
         ".env",
         "keychain",
+        "keychains",
         "keyrings",
         "cookies",
         "login data",
+        "bravesoftware",
+        "brave-browser",
+        "google-chrome",
+        "microsoft-edge",
+        "microsoft edge",
+        "firefox",
+        "chromium",
+    }
+)
+FORBIDDEN_DISCOVERY_PAIRS = frozenset(
+    {
+        ("google", "chrome"),
+        ("microsoft", "edge"),
+        ("application support", "google"),
+        ("application support", "microsoft edge"),
+        ("application support", "firefox"),
+        ("application support", "brave-browser"),
+        ("chrome", "user data"),
+        ("edge", "user data"),
+        ("chromium", "user data"),
+        ("brave-browser", "user data"),
+        ("arc", "user data"),
+        ("mozilla", "firefox"),
+        ("library", "safari"),
+        ("library", "keychains"),
     }
 )
 
 
+FORBIDDEN_DISCOVERY_PREFIXES = (
+    "google-chrome",
+    "microsoft-edge",
+    "microsoft edge",
+    "chrome ",
+    "edge ",
+    "brave-browser",
+    "firefox",
+)
+
+
+def is_symlink_or_junction(path: Path) -> bool:
+    """True if path itself is a symlink or Windows NTFS junction (without following it)."""
+    try:
+        if path.is_symlink():
+            return True
+        if hasattr(path, "is_junction") and path.is_junction():
+            return True
+    except OSError:
+        return True
+    return False
+
+
+def has_symlink_ancestor(path: Path) -> bool:
+    """True if `path` or any of its parent path components is a symlink or NTFS junction."""
+    cur = path
+    while True:
+        if is_symlink_or_junction(cur):
+            return True
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+    return False
+
+
 def _path_hits_forbidden_segment(path: Path) -> bool:
-    parts = {part.lower() for part in path.parts}
-    if parts & FORBIDDEN_DISCOVERY_SEGMENTS:
+    low_parts = [part.lower() for part in path.parts]
+    if set(low_parts) & FORBIDDEN_DISCOVERY_SEGMENTS:
         return True
-    name = path.name.lower()
-    if name == ".env" or name.startswith(".env."):
-        return True
+    for part in low_parts:
+        if part == ".env" or part.startswith(".env."):
+            return True
+        if any(part.startswith(pref) for pref in FORBIDDEN_DISCOVERY_PREFIXES):
+            return True
+    for a, b in zip(low_parts, low_parts[1:]):
+        if (a, b) in FORBIDDEN_DISCOVERY_PAIRS:
+            return True
     return False
 
 
@@ -82,8 +147,10 @@ def is_unsafe_extra_root(path: Path, home: Path | None = None) -> str | None:
 
 
 def safe_walk_files(root: Path, predicate) -> list[Path]:
-    """Walk files under `root` without following directory symlinks, pruning forbidden paths."""
+    """Walk files under `root` without following directory or file symlinks, pruning forbidden paths."""
     found: list[Path] = []
+    if has_symlink_ancestor(root):
+        return found
     if is_forbidden_discovery_path(root):
         return found
     if root.is_file():
@@ -108,6 +175,8 @@ def safe_walk_files(root: Path, predicate) -> list[Path]:
         dirnames[:] = kept
         for fn in sorted(filenames):
             fp = dp / fn
+            if fp.is_symlink() or (hasattr(fp, "is_junction") and fp.is_junction()):
+                continue
             if not predicate(fp):
                 continue
             if is_forbidden_discovery_path(fp):
@@ -186,13 +255,24 @@ def _default_harness_roots(home: Path, appdata: Path | None = None, *, use_env: 
         if claude_cfg != claude_roots[0]:
             claude_roots.insert(0, claude_cfg)
 
+    pi_roots = [home / ".pi" / "agent" / "sessions"]
+    if use_env and os.environ.get("PI_CODING_AGENT_DIR"):
+        pi_cfg = Path(os.environ["PI_CODING_AGENT_DIR"]).expanduser() / "sessions"
+        if pi_cfg != pi_roots[0]:
+            pi_roots.insert(0, pi_cfg)
+
     out: dict[str, list[Path]] = {
         "codex": codex_roots,
         "claude_code": claude_roots,
         "opencode": [home / ".local" / "share" / "opencode"],
         "gemini_cli": [home / ".gemini" / "tmp"],
         "cursor": [home / ".cursor"],
-        "antigravity": [home / ".gemini" / "antigravity" / "brain"],
+        "antigravity": [
+            home / ".gemini" / "antigravity" / "conversations",
+            home / ".gemini" / "antigravity-cli" / "conversations",
+            home / ".gemini" / "antigravity" / "brain",
+        ],
+        "pi": pi_roots,
         # Extended known AI coding harnesses (metadata/existence trace only; never read transcripts)
         "aider": [home / ".aider", home / ".aider.chat.history.md"],
         "continue": [home / ".continue"],
@@ -202,8 +282,6 @@ def _default_harness_roots(home: Path, appdata: Path | None = None, *, use_env: 
         "goose": [home / ".config" / "goose"],
         "amp": [home / ".config" / "amp", home / ".amp"],
         "omp": [home / ".omp"],
-        "pi": [home / ".pi"],
-        "dsh": [home / ".dsh", home / ".config" / "dsh"],
         "vibe": [home / ".vibe"],
     }
     if appdata:
@@ -227,7 +305,6 @@ def _binary_candidates() -> dict[str, list[str]]:
         "amp": ["amp"],
         "omp": ["omp"],
         "pi": ["pi"],
-        "dsh": ["dsh"],
         "vibe": ["vibe"],
     }
 
@@ -385,9 +462,12 @@ def build_collection_plan(
         sibling_profiles_count = 0
         sibling_profiles_skipped = 0
 
-        # Explicit extra paths first (hard-block credential/secret dirs & overly broad roots; diagnose missing paths)
+        # Explicit extra paths first (hard-block credential/secret dirs, symlinks & overly broad roots; diagnose missing paths)
         for ep in cfg.extra_paths.get(h, []):
             p = Path(ep).expanduser()
+            if has_symlink_ancestor(p):
+                blocked_extra_roots.append({"harness": h, "reason": "symlink_blocked"})
+                continue
             if is_forbidden_discovery_path(p):
                 blocked_extra_roots.append({"harness": h, "reason": "forbidden_path"})
                 continue
@@ -410,7 +490,7 @@ def build_collection_plan(
         # Local default roots (if discovery != only OR no explicit paths provided for an included harness)
         if cfg.discovery != "only" or (h in include_set and not roots):
             for dp in local_defaults.get(h, []):
-                if is_forbidden_discovery_path(dp):
+                if has_symlink_ancestor(dp) or is_forbidden_discovery_path(dp):
                     continue
                 if dp.exists():
                     rp = str(dp.resolve())
@@ -429,6 +509,8 @@ def build_collection_plan(
             sib_roots, sib_count = _codex_sibling_profile_roots(home, existing_codex_bases)
             if include_sibling_profiles:
                 for sr in sib_roots:
+                    if is_symlink_or_junction(sr) or is_symlink_or_junction(sr.parent):
+                        continue
                     rp = str(sr.resolve())
                     if rp not in roots:
                         roots.append(rp)
@@ -443,7 +525,7 @@ def build_collection_plan(
                 w_defaults = _default_harness_roots(w_home, use_env=False)
                 for wp in w_defaults.get(h, []):
                     try:
-                        if wp.exists() and not is_forbidden_discovery_path(wp):
+                        if wp.exists() and not is_symlink_or_junction(wp) and not is_forbidden_discovery_path(wp):
                             rp = str(wp)
                             if rp not in roots:
                                 roots.append(rp)

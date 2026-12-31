@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import socket
 import sys
 from pathlib import Path
@@ -17,10 +19,35 @@ from aiyear.adapters.codex import CodexAdapter
 from aiyear.adapters.cursor import CursorAdapter
 from aiyear.adapters.gemini_cli import GeminiCliAdapter
 from aiyear.adapters.opencode import OpenCodeAdapter
+from aiyear.adapters.pi import PiAdapter
 from aiyear.config import AiyearConfig
 from aiyear.crypto import KeyRing, ensure_private_dir
-from aiyear.discover import build_collection_plan
+from aiyear.discover import build_collection_plan, has_symlink_ancestor, is_forbidden_discovery_path
 from aiyear.snapshot import safe_sqlite_snapshot
+
+# Closed allowlist of known generic log-schema keys/tables/columns for --shape-only inspection.
+# Any dynamic/unknown identifier (project names, org names, custom tables) is replaced with <redacted_key>.
+_KNOWN_SCHEMA_IDENTS = frozenset(
+    {
+        "type", "version", "id", "uuid", "session", "session_id", "sessionid", "parent_id", "parentid",
+        "parent_thread_id", "parent_session_id", "parentsession", "forked_from_id", "timestamp", "time",
+        "time_created", "time_updated", "createdat", "created_at", "updated_at", "starttime", "lastupdated",
+        "role", "message", "messages", "content", "payload", "info", "usage", "tokens", "token_count",
+        "total_token_usage", "last_token_usage", "input", "output", "input_tokens", "output_tokens",
+        "inputtokens", "outputtokens", "cached", "cacheread", "cachewrite", "cachedtokens", "cached_input_tokens",
+        "cache_read_input_tokens", "cache_creation_input_tokens", "cache_write_input_tokens", "cache", "read", "write",
+        "thoughts", "reasoning", "reasoning_output_tokens", "thinking_tokens", "total", "totaltokens", "total_tokens",
+        "model", "modelid", "model_id", "requestedmodel", "provider", "api", "service_tier", "speed", "cwd", "path",
+        "directory", "worktree", "project_id", "projectpath", "name", "tool", "toolname", "toolcalls", "toolcallid",
+        "call_id", "skill", "ordinal", "data", "metadata", "source", "subagent", "issidechain", "requestid",
+        "responseid", "stopreason", "durationms", "cost", "size", "idx", "cascade_id", "record",
+        "session_meta", "event_msg", "response_item", "turn_context", "user_message", "function_call",
+        "custom_tool_call", "function_call_output", "model_change", "compaction", "session_info",
+        "user", "assistant", "gemini", "toolresult", "tool_use", "text",
+        "session_v2", "session_message", "session_part", "part", "project", "steps", "trajectory_meta",
+        "gen_metadata", "conversations", "items", "val",
+    }
+)
 
 ADAPTER_REGISTRY = {
     "codex": CodexAdapter,
@@ -29,6 +56,7 @@ ADAPTER_REGISTRY = {
     "gemini_cli": GeminiCliAdapter,
     "cursor": CursorAdapter,
     "antigravity": AntigravityAdapter,
+    "pi": PiAdapter,
 }
 
 
@@ -150,32 +178,55 @@ def collect_from_plan(
     }
 
 
+def _safe_schema_ident(name: Any) -> str:
+    s = str(name or "").strip()
+    if s.lower() in _KNOWN_SCHEMA_IDENTS:
+        return s
+    return "<redacted_key>"
+
+
 def _shape_value(obj: Any, depth: int = 0) -> Any:
     if depth > 4:
         return "..."
     if isinstance(obj, dict):
-        return {str(k): _shape_value(v, depth + 1) for k, v in list(obj.items())[:20]}
+        out: dict[str, Any] = {}
+        for k, v in list(obj.items())[:20]:
+            sk = _safe_schema_ident(k)
+            if sk not in out:
+                out[sk] = _shape_value(v, depth + 1)
+        return out
     if isinstance(obj, list):
         return [_shape_value(obj[0], depth + 1)] if obj else []
     return type(obj).__name__
 
 
 def inspect_shape_only(target: Path, max_lines: int = 50) -> dict[str, Any]:
-    """Return masked structural schema of a JSON/JSONL/SQLite file with zero raw values exposed."""
-    p = target.expanduser().resolve()
+    """Return sanitized structural schema of a JSON/JSONL/SQLite file with zero raw values, paths, or filenames."""
+    raw_p = target.expanduser()
+    if has_symlink_ancestor(raw_p):
+        raise PermissionError("Symlink/junction targets are blocked by safety guard")
+    if is_forbidden_discovery_path(raw_p):
+        raise PermissionError("Target path is blocked by forbidden credential/profile safety guard")
+    p = raw_p.resolve()
+    if is_forbidden_discovery_path(p):
+        raise PermissionError("Resolved target path is blocked by forbidden credential/profile safety guard")
     if not p.exists():
-        raise FileNotFoundError(f"Path not found: {p}")
-    if p.suffix.lower() in (".db", ".sqlite", ".sqlite3"):
+        raise FileNotFoundError("Target file not found")
+    ext = p.suffix.lower()
+    safe_ext = ext if ext in (".json", ".jsonl", ".db", ".sqlite", ".sqlite3", ".txt", ".log") else "<other>"
+    if ext in (".db", ".sqlite", ".sqlite3"):
         tables: dict[str, list[str]] = {}
         with safe_sqlite_snapshot(p) as con:
             for (tname,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
-                cols = [r[1] for r in con.execute(f"PRAGMA table_info({tname})").fetchall()]
-                tables[str(tname)] = cols
-        return {"kind": "sqlite", "file": p.name, "bytes": p.stat().st_size, "tables": tables}
+                cols = [_safe_schema_ident(r[1]) for r in con.execute(f'PRAGMA table_info("{tname}")').fetchall()]
+                stname = _safe_schema_ident(tname)
+                if stname not in tables:
+                    tables[stname] = cols
+        return {"kind": "sqlite", "ext": safe_ext, "bytes": p.stat().st_size, "tables": tables}
 
-    if p.suffix.lower() == ".json":
+    if ext == ".json":
         obj = json.loads(p.read_text(encoding="utf-8", errors="replace"))
-        return {"kind": "json", "file": p.name, "bytes": p.stat().st_size, "shape": _shape_value(obj)}
+        return {"kind": "json", "ext": safe_ext, "bytes": p.stat().st_size, "shape": _shape_value(obj)}
 
     shapes: dict[str, Any] = {}
     with p.open("r", encoding="utf-8", errors="replace") as fh:
@@ -189,10 +240,10 @@ def inspect_shape_only(target: Path, max_lines: int = 50) -> dict[str, Any]:
                 rec = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            key = str(rec.get("type", "record")) if isinstance(rec, dict) else type(rec).__name__
+            key = _safe_schema_ident(rec.get("type", "record")) if isinstance(rec, dict) else type(rec).__name__
             if key not in shapes:
                 shapes[key] = _shape_value(rec)
-    return {"kind": "jsonl", "file": p.name, "bytes": p.stat().st_size, "shapes": shapes}
+    return {"kind": "jsonl", "ext": safe_ext, "bytes": p.stat().st_size, "shapes": shapes}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -212,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-sibling-profiles", action="store_true", help="Do not auto-include ~/.codex-* sibling profiles")
     parser.add_argument("--no-wsl", action="store_true", help="Skip WSL filesystem discovery")
     parser.add_argument("--out", type=Path, required=True, help="Output directory for exported shards")
+    parser.add_argument("--machine-id", type=str, default=None, help="Optional stable non-PII tag so re-exports replace prior imports cleanly")
     parser.add_argument("--no-identity", action="store_true", help="Do not emit project basename identity file")
     args = parser.parse_args(argv)
 
@@ -234,27 +286,61 @@ def main(argv: list[str] | None = None) -> int:
     )
     keyring = KeyRing.ephemeral()
     out_dir = args.out.expanduser().resolve()
+    shards_out = ensure_private_dir(out_dir / "shards")
+    ident_out = ensure_private_dir(out_dir / "identity")
+    # Clear prior shards and identity files in --out so re-exports (including --no-identity) leave zero stale state.
+    # Use iterdir() (not glob(), which swallows PermissionError in Python 3.13) so cleanup errors always fail cleanly.
+    try:
+        for old_shard in list(shards_out.iterdir()):
+            if old_shard.name.endswith(".shard.ndjson.gz"):
+                old_shard.unlink()
+        for old_ident in list(ident_out.iterdir()):
+            if old_ident.name.endswith(".identity.PRIVATE.json"):
+                old_ident.unlink()
+    except OSError:
+        print(json.dumps({"status": "FAIL", "error": "Failed to clear stale export artifacts in output directory"}, ensure_ascii=False, indent=2))
+        return EXIT_FAIL
     summary = collect_from_plan(
         plan,
-        shards_dir=out_dir / "shards",
-        identity_dir=out_dir / "identity",
+        shards_dir=shards_out,
+        identity_dir=ident_out,
         keyring=keyring,
         include_identity=not args.no_identity,
     )
     missing_extra = list(plan.get("missing_extra_paths", []))
     blocked_extra = list(plan.get("blocked_extra_roots", []))
     adapter_warnings = [w for a in summary.get("adapters", []) for w in (a.get("warnings") or [])]
+    parse_errors_total = sum(int(a.get("parse_errors", 0) or 0) for a in summary.get("adapters", []))
     warnings: list[str] = list(adapter_warnings)
     if missing_extra:
         warnings.append(f"missing_extra_root: {len(missing_extra)} configured path(s) not found")
     if blocked_extra:
         warnings.append(f"blocked_extra_root: {len(blocked_extra)} configured path(s) blocked by safety guard")
+    if parse_errors_total > 0 and not adapter_warnings:
+        warnings.append(f"adapter_parse_errors: {parse_errors_total} file(s) had parse or read errors")
     sibling_count = sum(int(h.get("sibling_profiles_count", 0)) for h in plan.get("harnesses", []))
+    if args.machine_id:
+        raw_mid = re.sub(r"[^A-Za-z0-9_-]", "", args.machine_id.strip())[:24]
+        machine_tag = raw_mid or hashlib.sha256(f"aiyear-export-v1:{socket.gethostname()}:{args.year}".encode()).hexdigest()[:12]
+    else:
+        machine_tag = hashlib.sha256(f"aiyear-export-v1:{socket.gethostname()}:{args.year}".encode()).hexdigest()[:12]
+    meta_payload = {
+        "schema": "aiyear.probe_meta/1.0",
+        "year": args.year,
+        "machine_tag": machine_tag,
+        "warnings": warnings,
+        "missing_extra_paths_count": len(missing_extra),
+        "blocked_extra_roots_count": len(blocked_extra),
+        "parse_errors_total": parse_errors_total,
+    }
+    (out_dir / "probe_meta.json").write_text(json.dumps(meta_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    summary["machine_tag"] = machine_tag
     summary["sibling_profiles_included"] = sibling_count
     summary["missing_extra_paths_count"] = len(missing_extra)
     summary["blocked_extra_roots_count"] = len(blocked_extra)
+    summary["parse_errors_total"] = parse_errors_total
     summary["warnings"] = warnings
-    code = EXIT_PARTIAL if (missing_extra or blocked_extra or adapter_warnings) else EXIT_PASS
+    code = EXIT_PARTIAL if (missing_extra or blocked_extra or adapter_warnings or parse_errors_total > 0) else EXIT_PASS
     summary["status"] = "PARTIAL" if code == EXIT_PARTIAL else "PASS"
     summary["exit_code"] = code
     print(json.dumps(summary, ensure_ascii=False, indent=2))

@@ -214,6 +214,7 @@ def run_demo(out_public_dir: Path | None = None, *, year: int = 2026, render_png
             workspace=ws,
             canary=keyring.canary,
             private_denylist=proj_names | {"demo-workstation"},
+            explicit_allow_skills=[s for s, _ in _SKILLS],
             render_png=render_png,
             require_png=False,
         )

@@ -9,7 +9,6 @@ allowed = [
   "cursor",
   "gemini_cli",
   "antigravity",
-  "dsh",
   "omp",
   "pi",
   "vibe",
@@ -18,6 +17,8 @@ allowed = [
   "windsurf",
   "cline",
   "roo_code",
+  "goose",
+  "amp",
   "chatgpt_web",
   "claude_web",
 ]
@@ -29,7 +30,6 @@ opencode = "OpenCode"
 cursor = "Cursor"
 gemini_cli = "Gemini CLI"
 antigravity = "Antigravity"
-dsh = "DSH"
 omp = "OMP"
 pi = "Pi"
 vibe = "Vibe"
@@ -38,6 +38,8 @@ continue = "Continue"
 windsurf = "Windsurf"
 cline = "Cline"
 roo_code = "Roo Code"
+goose = "Goose"
+amp = "Amp"
 chatgpt_web = "ChatGPT Web"
 claude_web = "Claude Web"
 
